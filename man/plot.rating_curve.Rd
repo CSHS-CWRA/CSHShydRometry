@@ -50,6 +50,10 @@ the fit's variance scheme does not describe the scatter.
 
 The curve and its limits are drawn over the gauged range of stage. To
 draw them further, add lines from \code{\link[=rating_table]{rating_table()}}.
+
+Residuals over time are not drawn, because a fit does not keep the dates
+of its gaugings. Plot \code{\link[=residuals]{residuals()}} against the dates, as in the
+examples.
 }
 \examples{
 fit <- rc_powerlaw(discharge, stage, data = thompson, variance = "prop")
@@ -66,6 +70,15 @@ plot(fit, what = "percent", predlev = 0.95)
 
 # Residuals in standard deviations, to check the variance scheme
 plot(fit, what = "scaled", predlev = 0.95)
+
+# Residuals over time, from the dates in the data
+plot(
+  thompson$date,
+  residuals(fit, type = "percent"),
+  xlab = "Date of gauging",
+  ylab = "Departure from the curve (\%)"
+)
+abline(h = 0, col = "grey")
 
 # Filling the gaugings by month, with a dark outline for those in the
 # second half of the month

@@ -30,6 +30,9 @@
   `what`, a type of residual against stage; confidence and prediction
   limits are drawn where asked for.
 
+* New `qqnorm()` method plots a fit's scaled residuals against a normal
+  distribution, to check the assumption behind its limits.
+
 * `residuals()` gains `type = "percent"`: each gauging's departure from the
   curve as a percentage of the fitted discharge.
 

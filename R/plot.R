@@ -19,6 +19,10 @@
 #' The curve and its limits are drawn over the gauged range of stage. To
 #' draw them further, add lines from [rating_table()].
 #'
+#' Residuals over time are not drawn, because a fit does not keep the dates
+#' of its gaugings. Plot [residuals()] against the dates, as in the
+#' examples.
+#'
 #' @param x A rating curve fit.
 #' @param ... Passed to [graphics::plot()] for the gaugings, such as `col`,
 #'   `pch`, `main`, `xlim` or `log = "xy"`.
@@ -45,6 +49,15 @@
 #'
 #' # Residuals in standard deviations, to check the variance scheme
 #' plot(fit, what = "scaled", predlev = 0.95)
+#'
+#' # Residuals over time, from the dates in the data
+#' plot(
+#'   thompson$date,
+#'   residuals(fit, type = "percent"),
+#'   xlab = "Date of gauging",
+#'   ylab = "Departure from the curve (%)"
+#' )
+#' abline(h = 0, col = "grey")
 #'
 #' # Filling the gaugings by month, with a dark outline for those in the
 #' # second half of the month
@@ -189,4 +202,52 @@ plot.rating_curve <- function(
     )
   }
   invisible(x)
+}
+
+
+#' Normal QQ plot of a rating curve's residuals
+#'
+#' Checks the distribution a fit assumes for the scatter of the gaugings
+#' about the curve. The confidence and prediction limits depend on it, the
+#' prediction limits most of all.
+#'
+#' The plot is of the scaled residuals, `residuals(y, type = "scaled")`,
+#' against the quantiles of a standard normal distribution. Every fit
+#' assumes that the scatter is normal with the standard deviation its
+#' variance scheme gives at each stage (on the log scale for
+#' [rc_powerlaw_log()]), so the scaled residuals should be standard normal,
+#' and the points should follow the line drawn: the one through zero with
+#' slope 1.
+#'
+#' That line is fixed. [stats::qqline()] instead draws a line through the
+#' quartiles of the points, which follows them even where their spread is
+#' wrong. Points that are steeper than the line drawn here are more
+#' spread out than the variance scheme says, and points that curve away
+#' from it at the ends have heavier or lighter tails than a normal
+#' distribution.
+#'
+#' @param y A rating curve fit.
+#' @param ... Passed to [stats::qqnorm()] for the points, such as `col`,
+#'   `pch` or `main`.
+#' @return A list with elements `x`, the normal quantiles, and `y`, the
+#'   scaled residuals, invisibly, as [stats::qqnorm()] returns.
+#' @examples
+#' fit <- rc_powerlaw(discharge, stage, data = thompson, variance = "prop")
+#' qqnorm(fit)
+#'
+#' # With constant variance, which does not suit these gaugings
+#' qqnorm(rc_powerlaw(discharge, stage, data = thompson))
+#' @importFrom stats qqnorm
+#' @export
+qqnorm.rating_curve <- function(y, ...) {
+  args <- list(...)
+  if (is.null(args[["ylab"]])) {
+    args[["ylab"]] <- "Scaled residual"
+  }
+  scaled <- stats::residuals(y, type = "scaled")
+  out <- do.call(stats::qqnorm, c(list(scaled), args))
+  if (!isFALSE(args[["plot.it"]])) {
+    graphics::abline(0, 1)
+  }
+  invisible(out)
 }

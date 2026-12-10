@@ -46,6 +46,7 @@ reference:
       - coef.rating_curve
       - fitted.rating_curve
       - plot.rating_curve
+      - qqnorm.rating_curve
       - print.rating_curve
 
   - title: Data

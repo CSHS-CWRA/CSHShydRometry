@@ -35,7 +35,8 @@ for \code{\link[=rc_powerlaw_log]{rc_powerlaw_log()}}.
 \item \code{"scaled"}: the difference divided by the standard deviation the fit's
 variance scheme gives at that stage (also known as Pearson
 residuals). Use these to check the variance scheme: if it is right,
-they spread about equally at every stage.
+they spread about equally at every stage. \code{\link[=qqnorm]{qqnorm()}} plots them
+against a normal distribution.
 \item \code{"percent"}: the gauging's departure from the curve as a percentage of
 the fitted discharge, \code{100 * (observed - fitted) / fitted}. Unlike the
 other types, it is calculated on discharge whatever scale the model is
@@ -48,7 +49,7 @@ head(fitted(fit))
 head(residuals(fit))
 
 # the residuals in standard deviations, to check the variance scheme
-qqnorm(residuals(fit, type = "scaled"))
+head(residuals(fit, type = "scaled"))
 
 # each gauging's departure from the curve, in percent
 head(residuals(fit, type = "percent"))

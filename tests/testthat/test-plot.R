@@ -100,3 +100,22 @@ test_that("limits become residuals the way gaugings do", {
   scaled <- residual_of(fit, at$pi_upr, at$fit, "scaled")
   expect_true(all(scaled > 1.9 & scaled < 2.3))
 })
+
+test_that("qqnorm() plots the scaled residuals of every kind of fit", {
+  grDevices::pdf(NULL)
+  withr::defer(grDevices::dev.off())
+  fits <- list(
+    rc_powerlaw(discharge, stage, data = thompson, variance = "prop"),
+    rc_powerlaw_log(discharge, stage, data = thompson),
+    rc_poly(discharge, stage, data = thompson),
+    rc_loess(discharge, stage, data = thompson)
+  )
+  for (fit in fits) {
+    expect_invisible(out <- qqnorm(fit))
+    expect_equal(out$y, residuals(fit, type = "scaled"))
+    expect_equal(out$x, qqnorm(out$y, plot.it = FALSE)$x)
+  }
+  expect_no_error(qqnorm(fits[[1]], col = "grey40", main = "", ylab = "z"))
+  # the values alone, with nothing drawn
+  expect_named(qqnorm(fits[[1]], plot.it = FALSE), c("x", "y"))
+})
