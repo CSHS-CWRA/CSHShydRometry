@@ -108,12 +108,42 @@ coef.rc_2seg_powerlaw <- function(object, ...) {
 #'   the fitted discharge, `100 * (observed - fitted) / fitted`. Unlike the
 #'   other types, it is calculated on discharge whatever scale the model is
 #'   fitted on, so it reads the same for every fit.
+#' * `"percentile"`: where the gauging falls in the distribution the fit
+#'   gives for a gauging at that stage, from 0 to 1: 0.5 is on the curve,
+#'   and 0.975 is on the upper 95% prediction limit. It is the scaled
+#'   residual's position in a t distribution on the fit's residual degrees
+#'   of freedom.
+#'
+#' @section New gaugings:
+#' With `new_stage` and `new_discharge`, the residuals are of gaugings the
+#' curve was not fitted to, about the fitted curve. Use them to check new
+#' gaugings against a curve: one that the curve describes has a percentile
+#' well inside 0 and 1.
+#'
+#' A new gauging differs from the fitted curve through its own scatter and
+#' through the uncertainty of the curve, which are independent, so that
+#' prediction variance = (standard error of the curve)^2 + (scatter of a
+#' gauging)^2. The `"scaled"` and `"percentile"` residuals of new gaugings
+#' use the prediction standard deviation, the one behind the prediction
+#' limits of [predict()], where those of the fitted gaugings use the
+#' scatter alone. The two are close among the gaugings, and differ beyond
+#' them, where the curve is less certain. They are `NA` for a fit with no
+#' prediction limits: [rc_loess()], and fits with [var_spec()].
+#'
+#' One new gauging says little: one in twenty lies outside 95% limits by
+#' chance. A pattern says more. Several on one side of the curve at every
+#' stage suggest the rating has shifted; departures that begin at some
+#' stage and grow above it suggest a change of control.
 #'
 #' @param object A rating curve fit.
 #' @param ... Must be empty.
 #' @param type The type of residual: `"difference"` (the default),
-#'   `"scaled"` or `"percent"`.
-#' @return A numeric vector, one value per gauging in `object$gaugings`.
+#'   `"scaled"`, `"percent"` or `"percentile"`.
+#' @param new_stage,new_discharge The stage and discharge of gaugings the
+#'   curve was not fitted to, to get their residuals instead; see "New
+#'   gaugings".
+#' @return A numeric vector, one value per gauging in `object$gaugings`, or
+#'   per new gauging.
 #' @examples
 #' fit <- rc_powerlaw(discharge, stage, data = thompson, variance = "prop")
 #' head(fitted(fit))
@@ -124,6 +154,22 @@ coef.rc_2seg_powerlaw <- function(object, ...) {
 #'
 #' # each gauging's departure from the curve, in percent
 #' head(residuals(fit, type = "percent"))
+#'
+#' # Checking later gaugings against a curve fitted to earlier ones
+#' early <- subset(thompson, date < as.Date("2015-01-01"))
+#' late <- subset(thompson, date >= as.Date("2015-01-01"))
+#' fit_early <- rc_powerlaw(
+#'   discharge,
+#'   stage,
+#'   data = early,
+#'   variance = "prop"
+#' )
+#' residuals(
+#'   fit_early,
+#'   type = "percentile",
+#'   new_stage = late$stage,
+#'   new_discharge = late$discharge
+#' )
 #' @export
 fitted.rating_curve <- function(object, ...) {
   rlang::check_dots_empty()
@@ -136,15 +182,35 @@ fitted.rating_curve <- function(object, ...) {
 residuals.rating_curve <- function(
   object,
   ...,
-  type = c("difference", "scaled", "percent")
+  type = c("difference", "scaled", "percent", "percentile"),
+  new_stage = NULL,
+  new_discharge = NULL
 ) {
   rlang::check_dots_empty()
   type <- rlang::arg_match(type)
+  if (is.null(new_stage) && is.null(new_discharge)) {
+    return(residual_of(
+      object,
+      discharge = object$gaugings$discharge,
+      fit = stats::fitted(object),
+      type = type
+    ))
+  }
+  if (is.null(new_stage) || is.null(new_discharge)) {
+    stop(
+      "`new_stage` and `new_discharge` must be given together.",
+      call. = FALSE
+    )
+  }
+  checkmate::assert_numeric(new_stage, min.len = 1, finite = TRUE)
+  checkmate::assert_numeric(new_discharge, len = length(new_stage))
+  needs_sd <- type %in% c("scaled", "percentile")
   residual_of(
     object,
-    discharge = object$gaugings$discharge,
-    fit = stats::fitted(object),
-    type = type
+    discharge = new_discharge,
+    fit = stats::predict(object, new_stage = new_stage)$fit,
+    type = type,
+    sd = if (needs_sd) spread_at(object, new_stage)$prediction
   )
 }
 
@@ -152,7 +218,8 @@ residuals.rating_curve <- function(
 # The residual of `discharge` about `fit`, the curve at the same stages.
 # Also turns confidence and prediction limits into limits for the
 # residuals. `sd` is the standard deviation at each stage, for scaled
-# residuals; the default is for the gaugings, in their order.
+# residuals and percentiles; the default is for the gaugings, in their
+# order.
 residual_of <- function(
   object,
   discharge,
@@ -165,10 +232,69 @@ residual_of <- function(
   }
   logged <- inherits(object, "rc_powerlaw_log")
   residual <- if (logged) log(discharge) - log(fit) else discharge - fit
-  if (type == "scaled") {
-    residual <- residual / sd
+  if (type == "difference") {
+    return(residual)
   }
-  residual
+  scaled <- residual / sd
+  if (type == "percentile") {
+    return(stats::pt(scaled, df = residual_df(object)))
+  }
+  scaled
+}
+
+
+# The degrees of freedom the fit's limits use.
+residual_df <- function(object) {
+  model <- object$model
+  if (inherits(model, "gnls")) {
+    return(model$dims$N - model$dims$p)
+  }
+  if (inherits(model, "loess")) {
+    return(model$n - model$enp)
+  }
+  stats::df.residual(model)
+}
+
+
+# The standard deviations behind a fit's limits at each stage, on the scale
+# the model is fitted on: `curve`, of the fitted curve; `scatter`, of a
+# gauging about the curve; and `prediction`, of a new gauging about the
+# fitted curve, where prediction^2 = curve^2 + scatter^2. Read back from
+# the limits predict() gives, which are the fit plus or minus a t quantile
+# times a standard deviation, so they hold beyond the gaugings too.
+spread_at <- function(object, stage) {
+  level <- 0.95
+  limits <- stats::predict(
+    object,
+    new_stage = stage,
+    conflev = level,
+    predlev = level
+  )
+  if (inherits(object, "rc_powerlaw_log")) {
+    limits[-1] <- lapply(limits[-1], log)
+  }
+  quantile <- stats::qt((1 + level) / 2, df = residual_df(object))
+  curve <- (limits$ci_upr - limits$fit) / quantile
+  prediction <- (limits$pi_upr - limits$fit) / quantile
+  scatter <- sqrt(pmax(prediction^2 - curve^2, 0))
+  if (all(is.na(prediction))) {
+    # No prediction limits, so the fit says nothing of a new gauging's
+    # scatter. For drawing, take the fitted gaugings' as a guide.
+    # ponytail: specified variances belong to gaugings, not stages;
+    # interpolating them on the fitted discharge is a guide between them.
+    scatter <- stats::approx(
+      stats::fitted(object),
+      residual_sd(object),
+      xout = if (inherits(object, "rc_powerlaw_log")) {
+        exp(limits$fit)
+      } else {
+        limits$fit
+      },
+      rule = 2,
+      ties = mean
+    )$y
+  }
+  list(curve = curve, scatter = scatter, prediction = prediction)
 }
 
 

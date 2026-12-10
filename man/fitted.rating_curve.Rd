@@ -7,7 +7,13 @@
 \usage{
 \method{fitted}{rating_curve}(object, ...)
 
-\method{residuals}{rating_curve}(object, ..., type = c("difference", "scaled", "percent"))
+\method{residuals}{rating_curve}(
+  object,
+  ...,
+  type = c("difference", "scaled", "percent", "percentile"),
+  new_stage = NULL,
+  new_discharge = NULL
+)
 }
 \arguments{
 \item{object}{A rating curve fit.}
@@ -15,10 +21,15 @@
 \item{...}{Must be empty.}
 
 \item{type}{The type of residual: \code{"difference"} (the default),
-\code{"scaled"} or \code{"percent"}.}
+\code{"scaled"}, \code{"percent"} or \code{"percentile"}.}
+
+\item{new_stage, new_discharge}{The stage and discharge of gaugings the
+curve was not fitted to, to get their residuals instead; see "New
+gaugings".}
 }
 \value{
-A numeric vector, one value per gauging in \code{object$gaugings}.
+A numeric vector, one value per gauging in \code{object$gaugings}, or
+per new gauging.
 }
 \description{
 The fitted discharge at each gauging, and the residuals: the gaugings'
@@ -41,8 +52,36 @@ against a normal distribution.
 the fitted discharge, \code{100 * (observed - fitted) / fitted}. Unlike the
 other types, it is calculated on discharge whatever scale the model is
 fitted on, so it reads the same for every fit.
+\item \code{"percentile"}: where the gauging falls in the distribution the fit
+gives for a gauging at that stage, from 0 to 1: 0.5 is on the curve,
+and 0.975 is on the upper 95\% prediction limit. It is the scaled
+residual's position in a t distribution on the fit's residual degrees
+of freedom.
 }
 }
+\section{New gaugings}{
+
+With \code{new_stage} and \code{new_discharge}, the residuals are of gaugings the
+curve was not fitted to, about the fitted curve. Use them to check new
+gaugings against a curve: one that the curve describes has a percentile
+well inside 0 and 1.
+
+A new gauging differs from the fitted curve through its own scatter and
+through the uncertainty of the curve, which are independent, so that
+prediction variance = (standard error of the curve)^2 + (scatter of a
+gauging)^2. The \code{"scaled"} and \code{"percentile"} residuals of new gaugings
+use the prediction standard deviation, the one behind the prediction
+limits of \code{\link[=predict]{predict()}}, where those of the fitted gaugings use the
+scatter alone. The two are close among the gaugings, and differ beyond
+them, where the curve is less certain. They are \code{NA} for a fit with no
+prediction limits: \code{\link[=rc_loess]{rc_loess()}}, and fits with \code{\link[=var_spec]{var_spec()}}.
+
+One new gauging says little: one in twenty lies outside 95\% limits by
+chance. A pattern says more. Several on one side of the curve at every
+stage suggest the rating has shifted; departures that begin at some
+stage and grow above it suggest a change of control.
+}
+
 \examples{
 fit <- rc_powerlaw(discharge, stage, data = thompson, variance = "prop")
 head(fitted(fit))
@@ -53,4 +92,20 @@ head(residuals(fit, type = "scaled"))
 
 # each gauging's departure from the curve, in percent
 head(residuals(fit, type = "percent"))
+
+# Checking later gaugings against a curve fitted to earlier ones
+early <- subset(thompson, date < as.Date("2015-01-01"))
+late <- subset(thompson, date >= as.Date("2015-01-01"))
+fit_early <- rc_powerlaw(
+  discharge,
+  stage,
+  data = early,
+  variance = "prop"
+)
+residuals(
+  fit_early,
+  type = "percentile",
+  new_stage = late$stage,
+  new_discharge = late$discharge
+)
 }

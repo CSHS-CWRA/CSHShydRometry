@@ -19,6 +19,13 @@
 #' The curve and its limits are drawn over the gauged range of stage. To
 #' draw them further, add lines from [rating_table()].
 #'
+#' New gaugings, given as `new_stage` and `new_discharge`, are drawn as
+#' filled triangles, to check them against the curve: see "New gaugings" in
+#' [residuals()]. The curve and its limits are then drawn as far as the new
+#' gaugings reach. In a residual plot they are residuals of the same type
+#' as the fitted gaugings, with scaled residuals divided by the scatter of
+#' a gauging at that stage, so that they compare with the limits drawn.
+#'
 #' Residuals over time are not drawn, because a fit does not keep the dates
 #' of its gaugings. Plot [residuals()] against the dates, as in the
 #' examples.
@@ -33,6 +40,8 @@
 #'   prediction limits to draw, such as `0.95`, or `NULL` (the default) for
 #'   none; see [predict()]. Confidence limits are dashed and prediction
 #'   limits dotted, and a legend says which is which.
+#' @param new_stage,new_discharge The stage and discharge of gaugings the
+#'   curve was not fitted to, to draw as well.
 #' @return `x`, invisibly. Called to draw the plot.
 #' @examples
 #' fit <- rc_powerlaw(discharge, stage, data = thompson, variance = "prop")
@@ -49,6 +58,23 @@
 #'
 #' # Residuals in standard deviations, to check the variance scheme
 #' plot(fit, what = "scaled", predlev = 0.95)
+#'
+#' # Checking later gaugings against a curve fitted to earlier ones
+#' early <- subset(thompson, date < as.Date("2015-01-01"))
+#' late <- subset(thompson, date >= as.Date("2015-01-01"))
+#' fit_early <- rc_powerlaw(
+#'   discharge,
+#'   stage,
+#'   data = early,
+#'   variance = "prop"
+#' )
+#' plot(
+#'   fit_early,
+#'   what = "percent",
+#'   predlev = 0.95,
+#'   new_stage = late$stage,
+#'   new_discharge = late$discharge
+#' )
 #'
 #' # Residuals over time, from the dates in the data
 #' plot(
@@ -85,55 +111,61 @@ plot.rating_curve <- function(
   ...,
   what = c("curve", "difference", "scaled", "percent"),
   conflev = NULL,
-  predlev = NULL
+  predlev = NULL,
+  new_stage = NULL,
+  new_discharge = NULL
 ) {
   what <- rlang::arg_match(what)
+  if (is.null(new_stage) != is.null(new_discharge)) {
+    stop(
+      "`new_stage` and `new_discharge` must be given together.",
+      call. = FALSE
+    )
+  }
+  checkmate::assert_numeric(new_stage, finite = TRUE, null.ok = TRUE)
+  checkmate::assert_numeric(
+    new_discharge,
+    len = length(new_stage),
+    null.ok = TRUE
+  )
+  has_new <- !is.null(new_stage)
+  curve <- what == "curve"
   gaugings <- x$gaugings
   args <- list(...)
-  if (what == "curve") {
-    lines <- rating_table(
-      x,
-      n = 200,
-      extend = c(0, 0),
-      conflev = conflev,
-      predlev = predlev
-    )
-    lines$extrapolated <- NULL
+  # The curve and its limits, over the gaugings and any new ones.
+  stages <- range(gaugings$stage, new_stage)
+  lines <- stats::predict(
+    x,
+    new_stage = seq(stages[1], stages[2], length.out = 200),
+    conflev = conflev,
+    predlev = predlev
+  )
+  if (curve) {
     points <- list(x = gaugings$discharge, y = gaugings$stage)
+    new_points <- list(x = new_discharge, y = new_stage)
     labels <- c(xlab = "Discharge", ylab = "Stage")
   } else {
-    # The limits, turned into residuals like the gaugings.
-    lines <- stats::predict(
-      x,
-      new_stage = seq(
-        min(gaugings$stage),
-        max(gaugings$stage),
-        length.out = 200
-      ),
-      conflev = conflev,
-      predlev = predlev
-    )
-    # A variance scheme sets the standard deviation from the fitted
-    # discharge, so interpolating on it gives the value between gaugings:
-    # exactly for constant and proportional variance.
-    # ponytail: specified variances belong to gaugings, not stages, so
-    # for var_spec() fits the scaled limits between gaugings are a guide.
-    sd <- stats::approx(
-      stats::fitted(x),
-      residual_sd(x),
-      xout = lines$fit,
-      rule = 2,
-      ties = mean
-    )$y
+    # Limits and new gaugings become residuals as the fitted gaugings do:
+    # scaled by the scatter of a gauging at that stage.
     lines[-1] <- lapply(
       lines[-1],
       residual_of,
       object = x,
       fit = lines$fit,
       type = what,
-      sd = sd
+      sd = if (what == "scaled") spread_at(x, lines$stage)$scatter
     )
     points <- list(x = gaugings$stage, y = stats::residuals(x, type = what))
+    new_points <- list(x = new_stage, y = NULL)
+    if (has_new) {
+      new_points$y <- residual_of(
+        x,
+        discharge = new_discharge,
+        fit = stats::predict(x, new_stage = new_stage)$fit,
+        type = what,
+        sd = if (what == "scaled") spread_at(x, new_stage)$scatter
+      )
+    }
     logged <- inherits(x, "rc_powerlaw_log")
     labels <- c(
       xlab = "Stage",
@@ -146,57 +178,68 @@ plot.rating_curve <- function(
     )
   }
   # A fit may not give the limits asked for; predict() says so.
-  limits <- setdiff(names(lines), c("stage", "discharge", "fit"))
+  limits <- setdiff(names(lines), c("stage", "fit"))
   limits <- limits[!vapply(lines[limits], \(v) all(is.na(v)), logical(1))]
   has_ci <- "ci_lwr" %in% limits
   has_pi <- "pi_lwr" %in% limits
+  has_legend <- length(limits) > 0 || has_new
   for (lab in names(labels)) {
     if (is.null(args[[lab]])) {
       args[[lab]] <- labels[[lab]]
     }
   }
-  # Make room for the limits, which reach beyond the gaugings, and in a
-  # residual plot for the legend above them.
-  across <- if (what == "curve") "x" else "y"
-  lim <- paste0(across, "lim")
-  if (is.null(args[[lim]]) && length(limits)) {
-    shown <- c(points[[across]], unlist(lines[limits]))
-    shown <- shown[is.finite(shown)]
-    if (grepl(across, c(args[["log"]], "")[1])) {
-      shown <- shown[shown > 0]
+  # Make room for the limits and the new gaugings, and in a residual plot
+  # for the legend above them.
+  shown <- list(
+    x = c(points$x, new_points$x, if (curve) unlist(lines[limits])),
+    y = c(points$y, new_points$y, if (!curve) unlist(lines[limits]))
+  )
+  for (axis in c("x", "y")) {
+    lim <- paste0(axis, "lim")
+    if (!is.null(args[[lim]])) {
+      next
     }
-    args[[lim]] <- range(shown)
-    if (what != "curve") {
+    values <- shown[[axis]][is.finite(shown[[axis]])]
+    if (grepl(axis, c(args[["log"]], "")[1])) {
+      values <- values[values > 0]
+    }
+    args[[lim]] <- range(values)
+    if (axis == "y" && !curve && has_legend) {
       args[[lim]][2] <- args[[lim]][2] + 0.15 * diff(args[[lim]])
     }
   }
   do.call(graphics::plot, c(points, args))
   draw <- function(column, ...) {
-    if (what == "curve") {
+    if (curve) {
       graphics::lines(lines[[column]], lines$stage, ...)
     } else {
       graphics::lines(lines$stage, lines[[column]], ...)
     }
   }
-  if (what == "curve") {
-    draw("discharge", lwd = 2)
+  if (curve) {
+    draw("fit", lwd = 2)
   } else {
     graphics::abline(h = 0, col = "grey")
   }
   for (limit in limits) {
     draw(limit, lty = if (startsWith(limit, "ci")) 2 else 3)
   }
-  if (length(limits)) {
-    curve <- what == "curve"
+  if (has_new) {
+    graphics::points(new_points$x, new_points$y, pch = 17)
+  }
+  if (has_legend) {
+    entries <- rbind(
+      if (curve) list("Fitted curve", 1, 2, NA),
+      if (has_ci) list(paste0(100 * conflev, "% confidence limits"), 2, 1, NA),
+      if (has_pi) list(paste0(100 * predlev, "% prediction limits"), 3, 1, NA),
+      if (has_new) list("New gaugings", NA, NA, 17)
+    )
     graphics::legend(
       if (curve) "bottomright" else "top",
-      legend = c(
-        if (curve) "Fitted curve",
-        if (has_ci) paste0(100 * conflev, "% confidence limits"),
-        if (has_pi) paste0(100 * predlev, "% prediction limits")
-      ),
-      lty = c(if (curve) 1, if (has_ci) 2, if (has_pi) 3),
-      lwd = c(if (curve) 2, if (has_ci) 1, if (has_pi) 1),
+      legend = unlist(entries[, 1]),
+      lty = unlist(entries[, 2]),
+      lwd = unlist(entries[, 3]),
+      pch = unlist(entries[, 4]),
       horiz = !curve,
       bty = "n"
     )

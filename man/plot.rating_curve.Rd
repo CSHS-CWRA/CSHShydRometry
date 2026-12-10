@@ -9,7 +9,9 @@
   ...,
   what = c("curve", "difference", "scaled", "percent"),
   conflev = NULL,
-  predlev = NULL
+  predlev = NULL,
+  new_stage = NULL,
+  new_discharge = NULL
 )
 }
 \arguments{
@@ -26,6 +28,9 @@ the fitted curve, or a type of residual, as in \code{\link[=residuals]{residuals
 prediction limits to draw, such as \code{0.95}, or \code{NULL} (the default) for
 none; see \code{\link[=predict]{predict()}}. Confidence limits are dashed and prediction
 limits dotted, and a legend says which is which.}
+
+\item{new_stage, new_discharge}{The stage and discharge of gaugings the
+curve was not fitted to, to draw as well.}
 }
 \value{
 \code{x}, invisibly. Called to draw the plot.
@@ -51,6 +56,13 @@ the fit's variance scheme does not describe the scatter.
 The curve and its limits are drawn over the gauged range of stage. To
 draw them further, add lines from \code{\link[=rating_table]{rating_table()}}.
 
+New gaugings, given as \code{new_stage} and \code{new_discharge}, are drawn as
+filled triangles, to check them against the curve: see "New gaugings" in
+\code{\link[=residuals]{residuals()}}. The curve and its limits are then drawn as far as the new
+gaugings reach. In a residual plot they are residuals of the same type
+as the fitted gaugings, with scaled residuals divided by the scatter of
+a gauging at that stage, so that they compare with the limits drawn.
+
 Residuals over time are not drawn, because a fit does not keep the dates
 of its gaugings. Plot \code{\link[=residuals]{residuals()}} against the dates, as in the
 examples.
@@ -70,6 +82,23 @@ plot(fit, what = "percent", predlev = 0.95)
 
 # Residuals in standard deviations, to check the variance scheme
 plot(fit, what = "scaled", predlev = 0.95)
+
+# Checking later gaugings against a curve fitted to earlier ones
+early <- subset(thompson, date < as.Date("2015-01-01"))
+late <- subset(thompson, date >= as.Date("2015-01-01"))
+fit_early <- rc_powerlaw(
+  discharge,
+  stage,
+  data = early,
+  variance = "prop"
+)
+plot(
+  fit_early,
+  what = "percent",
+  predlev = 0.95,
+  new_stage = late$stage,
+  new_discharge = late$discharge
+)
 
 # Residuals over time, from the dates in the data
 plot(

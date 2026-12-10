@@ -36,6 +36,11 @@
 * `residuals()` gains `type = "percent"`: each gauging's departure from the
   curve as a percentage of the fitted discharge.
 
+* `residuals()` and `plot()` take `new_stage` and `new_discharge`, to check
+  gaugings the curve was not fitted to. `residuals()` gains
+  `type = "percentile"`: where a gauging falls in the distribution the fit
+  gives for it.
+
 * New vignette, `vignette("screening")`, uses the field-visit record to
   question gaugings before fitting.
 
