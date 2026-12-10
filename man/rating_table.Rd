@@ -15,7 +15,8 @@ fit, such as \code{\link[=predict.rc_powerlaw]{predict.rc_powerlaw()}}.}
 
 \item{n, by}{How finely to divide the table; supply one, by name. \code{n} is
 the number of stages, evenly spaced. \code{by} is the step between stages,
-in the units of stage.}
+in the units of stage: the table starts at the lowest stage and adds
+\code{by} until the highest stage is reached or passed.}
 
 \item{from, to}{The lowest and highest stage in the table. By default
 they come from the gaugings and \code{extend}.}
@@ -27,9 +28,7 @@ below the lowest gauging and the second above the highest.}
 \value{
 A tibble with one row per stage, and columns:
 \describe{
-\item{stage}{The stage. With \code{by}, an end of the table that comes from
-the gaugings is moved outward to a multiple of \code{by}, so that the
-stages are round numbers.}
+\item{stage}{The stage.}
 \item{discharge}{The discharge on the curve; \code{NaN} below the stage at
 which a power law reaches zero flow.}
 \item{ci_lwr, ci_upr, pi_lwr, pi_upr}{Limits, where asked for; see

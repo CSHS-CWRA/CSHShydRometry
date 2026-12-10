@@ -21,7 +21,8 @@
 #'   fit, such as [predict.rc_powerlaw()].
 #' @param n,by How finely to divide the table; supply one, by name. `n` is
 #'   the number of stages, evenly spaced. `by` is the step between stages,
-#'   in the units of stage.
+#'   in the units of stage: the table starts at the lowest stage and adds
+#'   `by` until the highest stage is reached or passed.
 #' @param from,to The lowest and highest stage in the table. By default
 #'   they come from the gaugings and `extend`.
 #' @param extend How far to go beyond the gaugings where `from` or `to` is
@@ -29,9 +30,7 @@
 #'   below the lowest gauging and the second above the highest.
 #' @return A tibble with one row per stage, and columns:
 #' \describe{
-#'   \item{stage}{The stage. With `by`, an end of the table that comes from
-#'     the gaugings is moved outward to a multiple of `by`, so that the
-#'     stages are round numbers.}
+#'   \item{stage}{The stage.}
 #'   \item{discharge}{The discharge on the curve; `NaN` below the stage at
 #'     which a power law reaches zero flow.}
 #'   \item{ci_lwr, ci_upr, pi_lwr, pi_upr}{Limits, where asked for; see
@@ -83,16 +82,10 @@ rating_table <- function(
     if (by <= 0) {
       stop("`by` must be positive.", call. = FALSE)
     }
-    # An end taken from the gaugings moves outward to a multiple of `by`;
-    # an end the user gave is kept. The tolerance stops a value already
-    # on a multiple from moving a whole step through rounding error.
-    tol <- 1e-8
-    if (is.null(from)) {
-      lowest <- by * floor(lowest / by + tol)
-    }
-    steps <- (highest - lowest) / by
-    steps <- if (is.null(to)) ceiling(steps - tol) else floor(steps + tol)
-    # Rounded to tidy binary noise such as 0.30000000000000004
+    # The tolerance stops a range that `by` divides evenly from gaining a
+    # step through rounding error; signif() tidies binary noise such as
+    # 0.30000000000000004.
+    steps <- ceiling((highest - lowest) / by - 1e-8)
     stage <- signif(lowest + by * seq(0, steps), 12)
   }
   out <- stats::predict(object, new_stage = stage, ...)

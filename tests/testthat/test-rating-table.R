@@ -5,11 +5,9 @@ test_that("the default table runs from the gaugings to 20% above", {
   tab <- rating_table(fit, by = 0.01)
   expect_s3_class(tab, "tbl_df")
   expect_named(tab, c("stage", "discharge", "extrapolated"))
-  # ends move outward to multiples of the step
-  expect_equal(min(tab$stage), 0.37)
-  expect_equal(max(tab$stage), 9.98)
+  expect_equal(min(tab$stage), gauged[1])
+  expect_equal(max(tab$stage), gauged[2] + 0.2 * diff(gauged))
   expect_equal(diff(tab$stage), rep(0.01, nrow(tab) - 1))
-  expect_equal(tab$stage, round(tab$stage, 2))
 })
 
 test_that("discharge is the curve at each stage", {
@@ -36,14 +34,16 @@ test_that("`n` gives that many evenly spaced stages", {
   expect_equal(max(tab$stage), gauged[2] + 0.2 * diff(gauged))
 })
 
-test_that("`from` and `to` are kept as given", {
+test_that("`by` steps from the lowest stage until the highest is reached", {
+  # passed where `by` does not divide the range
   tab <- rating_table(fit, by = 0.4, from = 0.5, to = 3)
-  expect_equal(tab$stage, c(0.5, 0.9, 1.3, 1.7, 2.1, 2.5, 2.9))
+  expect_equal(tab$stage, c(0.5, 0.9, 1.3, 1.7, 2.1, 2.5, 2.9, 3.3))
+  # reached exactly where it does
   tab <- rating_table(fit, by = 0.1, from = 1, to = 1.3)
   expect_equal(tab$stage, c(1, 1.1, 1.2, 1.3))
   # one end given, the other from the gaugings
-  tab <- rating_table(fit, by = 1, to = 12)
-  expect_equal(tab$stage, 0:12)
+  tab <- rating_table(fit, by = 1, to = 3)
+  expect_equal(tab$stage, gauged[1] + 0:3)
 })
 
 test_that("limits pass through to predict()", {
@@ -91,8 +91,8 @@ test_that("every kind of fit gives a table", {
     )
   )
   for (f in fits) {
-    tab <- rating_table(f, by = 1)
-    expect_equal(tab$stage, 0:10)
+    tab <- rating_table(f, by = 1, from = 1)
+    expect_equal(tab$stage, 1:10)
     expect_true(all(c("discharge", "extrapolated") %in% names(tab)))
   }
 })
