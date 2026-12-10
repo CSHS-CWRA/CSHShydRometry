@@ -133,7 +133,7 @@ plot.rating_curve <- function(
   gaugings <- x$gaugings
   args <- list(...)
   # The curve and its limits, over the gaugings and any new ones.
-  stages <- range(gaugings$stage, new_stage)
+  stages <- range(gaugings$stage, new_stage, na.rm = TRUE)
   lines <- stats::predict(
     x,
     new_stage = seq(stages[1], stages[2], length.out = 200),

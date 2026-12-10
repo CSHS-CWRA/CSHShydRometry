@@ -60,7 +60,8 @@
 #'   }
 #'   For `method = "delta"`, must be empty. Any other argument is an error.
 #' @param new_stage Stages at which to return limits. Defaults to
-#'   1000 points spanning the observed stage range.
+#'   1000 points spanning the observed stage range. A stage that is `NA`
+#'   gives a row of `NA`s, so there is a row for each stage given.
 #' @param conflev Confidence level for the mean-curve (confidence) interval, or
 #'   `NULL` to omit it.
 #' @param predlev Confidence level for the prediction interval, or `NULL` to
@@ -119,6 +120,18 @@ predict.rc_2seg_powerlaw <- function(
   method <- rlang::arg_match(method)
   checkmate::assert_number(conflev, null.ok = TRUE, lower = 0, upper = 1)
   checkmate::assert_number(predlev, null.ok = TRUE, lower = 0, upper = 1)
+  if (anyNA(new_stage)) {
+    return(predict_at_present(new_stage, conflev, predlev, function(stage) {
+      stats::predict(
+        object,
+        new_stage = stage,
+        conflev = conflev,
+        predlev = predlev,
+        method = method,
+        ...
+      )
+    }))
+  }
   # the work is done by an internal function for each method, which resolves
   # new_stage and checks that ... holds only arguments it takes
   limits_fun <- switch(
@@ -157,7 +170,14 @@ delta_limits_2seg <- function(
 ) {
   rlang::check_dots_empty()
   stage <- if (is.null(new_stage)) stage_grid(object) else new_stage
-  checkmate::assert_numeric(stage, min.len = 1L, finite = TRUE)
+  # NA stages are allowed, and come back as NA rows, by
+  # predict.rc_2seg_powerlaw(); Inf is an error
+  checkmate::assert_numeric(
+    stage,
+    min.len = 1L,
+    finite = TRUE,
+    any.missing = TRUE
+  )
   checkmate::assert_number(conflev, null.ok = TRUE, lower = 0, upper = 1)
   checkmate::assert_number(predlev, null.ok = TRUE, lower = 0, upper = 1)
   predlim <- !is.null(predlev)

@@ -36,6 +36,10 @@
 * `residuals()` gains `type = "percent"`: each gauging's departure from the
   curve as a percentage of the fitted discharge.
 
+* `predict()` accepts missing stages: a `new_stage` that is `NA` gives a row
+  of `NA`s, where asking for limits was an error for most fits. A daily stage record with
+  gaps now gives a discharge series of the same length.
+
 * `residuals()` and `plot()` take `new_stage` and `new_discharge`, to check
   gaugings the curve was not fitted to. `residuals()` gains
   `type = "percentile"`: where a gauging falls in the distribution the fit

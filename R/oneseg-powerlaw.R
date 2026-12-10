@@ -182,6 +182,8 @@ rc_powerlaw <- function(
 #' @param object An `rc_powerlaw` object.
 #' @param new_stage Stages at which to predict discharge. If `NULL`, a grid of
 #'   1000 equally spaced stages spanning the observed range is used.
+#'   A stage that is `NA` gives a row of `NA`s, so there is a row for each
+#'   stage given.
 #' @param ... Must be empty. Present so that every argument after it has to
 #'   be named in full; a misspelt or unsupported argument is an error, not
 #'   silently ignored.
@@ -223,6 +225,16 @@ predict.rc_powerlaw <- function(
   rlang::check_dots_empty()
   checkmate::assert_number(conflev, null.ok = TRUE, lower = 0, upper = 1)
   checkmate::assert_number(predlev, null.ok = TRUE, lower = 0, upper = 1)
+  if (anyNA(new_stage)) {
+    return(predict_at_present(new_stage, conflev, predlev, function(stage) {
+      stats::predict(
+        object,
+        new_stage = stage,
+        conflev = conflev,
+        predlev = predlev
+      )
+    }))
+  }
   predlim <- !is.null(predlev)
   conflim <- !is.null(conflev)
   wts_code <- object$settings$variance$type
@@ -230,7 +242,13 @@ predict.rc_powerlaw <- function(
     message("Note: prediction limits cannot be computed for specified weights")
   }
   stage <- if (is.null(new_stage)) stage_grid(object) else new_stage
-  checkmate::assert_numeric(stage, min.len = 1, finite = TRUE)
+  # NA stages are allowed, and come back as NA rows; Inf is an error
+  checkmate::assert_numeric(
+    stage,
+    min.len = 1,
+    finite = TRUE,
+    any.missing = TRUE
+  )
   stage_df <- data.frame(stage = stage)
   mod <- object[["model"]]
   if (inherits(mod, "gnls")) {

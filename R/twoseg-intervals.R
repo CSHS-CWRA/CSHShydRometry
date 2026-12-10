@@ -25,7 +25,14 @@ boot_limits_2seg <- function(
 ) {
   checkmate::assert_class(object, "rc_2seg_powerlaw")
   stage <- if (is.null(new_stage)) stage_grid(object) else new_stage
-  checkmate::assert_numeric(stage, min.len = 1L, finite = TRUE)
+  # NA stages are allowed, and come back as NA rows, by
+  # predict.rc_2seg_powerlaw(); Inf is an error
+  checkmate::assert_numeric(
+    stage,
+    min.len = 1L,
+    finite = TRUE,
+    any.missing = TRUE
+  )
   checkmate::assert_number(conflev, null.ok = TRUE, lower = 0, upper = 1)
   checkmate::assert_number(predlev, null.ok = TRUE, lower = 0, upper = 1)
   checkmate::assert_count(B, positive = TRUE)

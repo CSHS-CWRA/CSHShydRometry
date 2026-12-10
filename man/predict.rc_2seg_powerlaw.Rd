@@ -27,7 +27,8 @@ many resamples fail.}
 For \code{method = "delta"}, must be empty. Any other argument is an error.}
 
 \item{new_stage}{Stages at which to return limits. Defaults to
-1000 points spanning the observed stage range.}
+1000 points spanning the observed stage range. A stage that is \code{NA}
+gives a row of \code{NA}s, so there is a row for each stage given.}
 
 \item{conflev}{Confidence level for the mean-curve (confidence) interval, or
 \code{NULL} to omit it.}

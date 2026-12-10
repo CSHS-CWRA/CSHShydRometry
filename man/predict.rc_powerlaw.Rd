@@ -14,7 +14,9 @@ be named in full; a misspelt or unsupported argument is an error, not
 silently ignored.}
 
 \item{new_stage}{Stages at which to predict discharge. If \code{NULL}, a grid of
-1000 equally spaced stages spanning the observed range is used.}
+1000 equally spaced stages spanning the observed range is used.
+A stage that is \code{NA} gives a row of \code{NA}s, so there is a row for each
+stage given.}
 
 \item{conflev}{The confidence level for the confidence limits; if NULL, no
 confidence limits are returned.}

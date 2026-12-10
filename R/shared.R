@@ -172,3 +172,42 @@ fit_loss <- function(discharge, mu, w, variance_type) {
   }
   sum(w * (discharge - mu)^2)
 }
+
+
+#' Predict at stages that may be missing
+#'
+#' Every `predict()` method returns one row for each stage it is given, with
+#' `NA` in every column but `stage` where the stage is `NA`. The models
+#' themselves stop on a missing stage ([investr::predFit()] differentiates
+#' numerically), so they are given the stages that are present, and their
+#' results are put back in place.
+#'
+#' @param stage The stages asked for, possibly with `NA`s.
+#' @param conflev,predlev The levels asked for, which decide the columns.
+#' @param compute A function of the stages that are present, returning the
+#'   tibble `predict()` gives for them. Not called if every stage is `NA`.
+#' @return A tibble with a row for each of `stage`.
+#' @noRd
+predict_at_present <- function(stage, conflev, predlev, compute) {
+  checkmate::assert_numeric(
+    stage,
+    min.len = 1,
+    finite = TRUE,
+    any.missing = TRUE
+  )
+  present <- !is.na(stage)
+  columns <- c(
+    "fit",
+    if (!is.null(conflev)) c("ci_lwr", "ci_upr"),
+    if (!is.null(predlev)) c("pi_lwr", "pi_upr")
+  )
+  out <- tibble::tibble(stage = stage)
+  out[columns] <- NA_real_
+  if (any(present)) {
+    computed <- compute(stage[present])
+    out[present, columns] <- computed[columns]
+    # the bootstrap reports how many resamples fitted
+    attr(out, "B_success") <- attr(computed, "B_success")
+  }
+  out
+}

@@ -131,13 +131,29 @@ predict.rc_loess <- function(
   rlang::check_dots_empty()
   checkmate::assert_number(conflev, null.ok = TRUE, lower = 0, upper = 1)
   checkmate::assert_number(predlev, null.ok = TRUE, lower = 0, upper = 1)
+  if (anyNA(new_stage)) {
+    return(predict_at_present(new_stage, conflev, predlev, function(stage) {
+      stats::predict(
+        object,
+        new_stage = stage,
+        conflev = conflev,
+        predlev = predlev
+      )
+    }))
+  }
   predlim <- !is.null(predlev)
   conflim <- !is.null(conflev)
   if (predlim) {
     message("Note: prediction limits are not implemented for loess models")
   }
   stage <- if (is.null(new_stage)) stage_grid(object) else new_stage
-  checkmate::assert_numeric(stage, min.len = 1, finite = TRUE)
+  # NA stages are allowed, and come back as NA rows; Inf is an error
+  checkmate::assert_numeric(
+    stage,
+    min.len = 1,
+    finite = TRUE,
+    any.missing = TRUE
+  )
   stage_df <- data.frame(stage = stage)
   mod <- object[["model"]]
   yvec <- unname(stats::predict(mod, newdata = stage_df))

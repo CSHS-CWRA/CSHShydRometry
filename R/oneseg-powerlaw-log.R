@@ -157,8 +157,24 @@ predict.rc_powerlaw_log <- function(
   rlang::check_dots_empty()
   checkmate::assert_number(conflev, null.ok = TRUE, lower = 0, upper = 1)
   checkmate::assert_number(predlev, null.ok = TRUE, lower = 0, upper = 1)
+  if (anyNA(new_stage)) {
+    return(predict_at_present(new_stage, conflev, predlev, function(stage) {
+      stats::predict(
+        object,
+        new_stage = stage,
+        conflev = conflev,
+        predlev = predlev
+      )
+    }))
+  }
   stage <- if (is.null(new_stage)) stage_grid(object) else new_stage
-  checkmate::assert_numeric(stage, min.len = 1, finite = TRUE)
+  # NA stages are allowed, and come back as NA rows; Inf is an error
+  checkmate::assert_numeric(
+    stage,
+    min.len = 1,
+    finite = TRUE,
+    any.missing = TRUE
+  )
   stage_df <- data.frame(stage = stage)
   mod <- object[["model"]]
   # limits on the log scale, back-transformed; with c estimated, investr
