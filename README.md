@@ -173,12 +173,12 @@ proprietary.
 
 Open-source tools for fitting rating curves are mostly Bayesian:
 
-| Software                                                                       | Language                            | Approach                                                                                          |
-|--------------------------------------------------------------------------------|-------------------------------------|---------------------------------------------------------------------------------------------------|
-| [BaRatin / BaRatinAGE](https://github.com/BaRatin-tools/BaRatinAGE) (INRAE)    | Fortran, with a graphical interface | Bayesian; priors from the hydraulic controls; multi-segment curves through a configuration matrix |
-| [RBaM](https://CRAN.R-project.org/package=RBaM) (INRAE)                        | R                                   | R interface to BaM, the engine behind BaRatin                                                     |
-| [bdrc](https://CRAN.R-project.org/package=bdrc)                                | R                                   | Bayesian hierarchical power law and generalized power law, with constant or varying scatter       |
-| [ratingcurve](https://github.com/thodson-usgs/ratingcurve) (USGS, provisional) | Python                              | Bayesian segmented power law, with PyMC                                                           |
+| Software | Language | Approach |
+|----|----|----|
+| [BaRatin / BaRatinAGE](https://github.com/BaRatin-tools/BaRatinAGE) (INRAE) | Fortran, with a graphical interface | Bayesian; priors from the hydraulic controls; multi-segment curves through a configuration matrix |
+| [RBaM](https://CRAN.R-project.org/package=RBaM) (INRAE) | R | R interface to BaM, the engine behind BaRatin |
+| [bdrc](https://CRAN.R-project.org/package=bdrc) | R | Bayesian hierarchical power law and generalized power law, with constant or varying scatter |
+| [ratingcurve](https://github.com/thodson-usgs/ratingcurve) (USGS, provisional) | Python | Bayesian segmented power law, with PyMC |
 
 CSHShydRometry instead fits by least squares, with no priors to specify.
 Its limits come from the delta method or a bootstrap, and it has
@@ -215,10 +215,24 @@ As BibTeX:
 
 ## Acknowledgements
 
-The name of this R package is in recognition of the support provided by
-the [Canadian Society for Hydrological Sciences
-(CSHS)](https://cwra.org/en/affiliates-programs/cshs/), which is an
-affiliated society of the Canadian Water Resources Association (CWRA).
+CSHShydRometry is a collaboration between two affiliated societies of
+the Canadian Water Resources Association (CWRA): the [Canadian Society
+for Hydrological Sciences
+(CSHS)](https://cwra.org/en/affiliates-programs/cshs/) and the North
+American Stream Hydrographers (NASH; Moore, Brzoza, and Whitfield,
+2023). The package’s name recognizes the support of the CSHS, following
+the [CSHShydRology](https://cshs.cwra.org/en/hydrology/) package.
+
+<p>
+
+<img src="man/figures/logo-cshs.png" alt="CSHS logo" width="180">   
+<img src="man/figures/logo-nash.png" alt="NASH logo" width="110">
+</p>
+
+Moore, R. D., Brzoza, D. R., and Whitfield, P. H. (2023). Introducing
+the North American Stream Hydrographers (NASH). *Confluence: Journal of
+Watershed Science and Management*, 6(1), 1–4.
+<https://doi.org/10.22230/jwsm.2023v16n1a41>
 
 ## Contributing
 
