@@ -26,6 +26,13 @@
 * New `rating_table()` makes a table of stage and discharge from a fitted
   curve, by default from the lowest gauged stage to 20% above the highest.
 
+* New `plot()` method draws the gaugings and the fitted curve, or with
+  `what`, a type of residual against stage; confidence and prediction
+  limits are drawn where asked for.
+
+* `residuals()` gains `type = "percent"`: each gauging's departure from the
+  curve as a percentage of the fitted discharge.
+
 * New vignette, `vignette("screening")`, uses the field-visit record to
   question gaugings before fitting.
 

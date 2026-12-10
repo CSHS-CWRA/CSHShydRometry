@@ -3,6 +3,7 @@
 S3method(coef,rating_curve)
 S3method(coef,rc_2seg_powerlaw)
 S3method(fitted,rating_curve)
+S3method(plot,rating_curve)
 S3method(predict,rc_2seg_powerlaw)
 S3method(predict,rc_loess)
 S3method(predict,rc_poly)

@@ -1,0 +1,102 @@
+test_that("plot() draws every kind of fit and returns it invisibly", {
+  grDevices::pdf(NULL)
+  withr::defer(grDevices::dev.off())
+  fits <- list(
+    rc_powerlaw(discharge, stage, data = thompson, variance = "prop"),
+    rc_powerlaw_log(discharge, stage, data = thompson),
+    rc_poly(discharge, stage, data = thompson),
+    rc_loess(discharge, stage, data = thompson)
+  )
+  for (fit in fits) {
+    expect_invisible(out <- plot(fit))
+    expect_identical(out, fit)
+  }
+  # arguments reach the gaugings, including labels and one value each
+  expect_no_error(
+    plot(fits[[1]], col = seq_len(nrow(thompson)), xlab = "Q", log = "xy")
+  )
+})
+
+test_that("plot() draws limits where a level is given", {
+  grDevices::pdf(NULL)
+  withr::defer(grDevices::dev.off())
+  fit <- rc_powerlaw(discharge, stage, data = thompson, variance = "prop")
+  expect_no_error(plot(fit, conflev = 0.95))
+  expect_no_error(plot(fit, predlev = 0.9))
+  expect_no_error(plot(fit, conflev = 0.95, predlev = 0.95, log = "xy"))
+  # the horizontal axis widens to hold the prediction limits
+  plot(fit)
+  narrow <- graphics::par("usr")[1:2]
+  plot(fit, predlev = 0.95)
+  wide <- graphics::par("usr")[1:2]
+  expect_gt(wide[2], narrow[2])
+  # a fit with specified variances has no prediction limits to draw
+  known <- thompson[!is.na(thompson$uncertainty_pct), ]
+  sd <- known$uncertainty_pct / 100 * known$discharge / 2
+  spec <- rc_powerlaw(
+    discharge,
+    stage,
+    data = known,
+    variance = var_spec(sd^2)
+  )
+  expect_no_error(suppressMessages(plot(spec, predlev = 0.95)))
+  expect_error(plot(fit, conflev = 2))
+})
+
+test_that("plot() draws each type of residual, with limits", {
+  grDevices::pdf(NULL)
+  withr::defer(grDevices::dev.off())
+  fits <- list(
+    rc_powerlaw(discharge, stage, data = thompson, variance = "prop"),
+    rc_powerlaw_log(discharge, stage, data = thompson),
+    rc_poly(discharge, stage, data = thompson),
+    rc_loess(discharge, stage, data = thompson)
+  )
+  for (fit in fits) {
+    for (what in c("difference", "scaled", "percent")) {
+      expect_invisible(plot(fit, what = what))
+      # a loess fit notes that it has no prediction limits
+      expect_no_error(suppressMessages(
+        plot(fit, what = what, conflev = 0.95, predlev = 0.95)
+      ))
+    }
+  }
+  # the vertical axis holds the residuals, and widens for the limits
+  fit <- fits[[1]]
+  plot(fit, what = "percent")
+  narrow <- graphics::par("usr")[3:4]
+  expect_gte(max(residuals(fit, type = "percent")), narrow[1])
+  expect_lte(max(residuals(fit, type = "percent")), narrow[2])
+  plot(fit, what = "percent", predlev = 0.95)
+  expect_gt(diff(graphics::par("usr")[3:4]), diff(narrow))
+  expect_error(plot(fit, what = "relative"))
+})
+
+test_that("percent residuals are the departure from the curve", {
+  for (fit in list(
+    rc_powerlaw(discharge, stage, data = thompson, variance = "prop"),
+    rc_powerlaw_log(discharge, stage, data = thompson)
+  )) {
+    expect_equal(
+      residuals(fit, type = "percent"),
+      100 * (thompson$discharge - fitted(fit)) / fitted(fit)
+    )
+  }
+})
+
+test_that("limits become residuals the way gaugings do", {
+  fit <- rc_powerlaw(discharge, stage, data = thompson, variance = "prop")
+  at <- predict(fit, new_stage = thompson$stage, predlev = 0.95)
+  # a gauging sitting on a limit has that limit's residual
+  on_limit <- fit
+  on_limit$gaugings$discharge <- at$pi_upr
+  for (type in c("difference", "scaled", "percent")) {
+    expect_equal(
+      residual_of(fit, at$pi_upr, at$fit, type),
+      residuals(on_limit, type = type)
+    )
+  }
+  # under proportional variance, scaled prediction limits sit near 2
+  scaled <- residual_of(fit, at$pi_upr, at$fit, "scaled")
+  expect_true(all(scaled > 1.9 & scaled < 2.3))
+})

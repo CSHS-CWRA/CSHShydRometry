@@ -31,6 +31,7 @@ Depends:
     R (>= 4.0.0)
 Imports:
     checkmate,
+    graphics,
     investr,
     lifecycle,
     nlme,

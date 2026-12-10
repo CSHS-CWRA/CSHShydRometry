@@ -45,6 +45,7 @@ reference:
       - rating_curve
       - coef.rating_curve
       - fitted.rating_curve
+      - plot.rating_curve
       - print.rating_curve
 
   - title: Data

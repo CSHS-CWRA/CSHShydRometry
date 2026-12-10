@@ -7,15 +7,15 @@
 \usage{
 \method{fitted}{rating_curve}(object, ...)
 
-\method{residuals}{rating_curve}(object, ..., type = c("difference", "scaled"))
+\method{residuals}{rating_curve}(object, ..., type = c("difference", "scaled", "percent"))
 }
 \arguments{
 \item{object}{A rating curve fit.}
 
 \item{...}{Must be empty.}
 
-\item{type}{The type of residual: \code{"difference"} (the default) or
-\code{"scaled"}.}
+\item{type}{The type of residual: \code{"difference"} (the default),
+\code{"scaled"} or \code{"percent"}.}
 }
 \value{
 A numeric vector, one value per gauging in \code{object$gaugings}.
@@ -25,10 +25,10 @@ The fitted discharge at each gauging, and the residuals: the gaugings'
 departures from the curve.
 }
 \details{
-Residuals are calculated on the scale the model is fitted on: the log
-scale for \code{\link[=rc_powerlaw_log]{rc_powerlaw_log()}}, and discharge, in cubic meters per second,
-for every other fit. Nothing is transformed back. The \code{type} of residual
-is one of:
+Residuals are calculated on the scale the model is fitted on, apart from
+the \code{"percent"} type: the log scale for \code{\link[=rc_powerlaw_log]{rc_powerlaw_log()}}, and
+discharge, in cubic meters per second, for every other fit. Nothing is
+transformed back. The \code{type} of residual is one of:
 \itemize{
 \item \code{"difference"}: observed minus fitted, so \code{log(observed) - log(fitted)}
 for \code{\link[=rc_powerlaw_log]{rc_powerlaw_log()}}.
@@ -36,6 +36,10 @@ for \code{\link[=rc_powerlaw_log]{rc_powerlaw_log()}}.
 variance scheme gives at that stage (also known as Pearson
 residuals). Use these to check the variance scheme: if it is right,
 they spread about equally at every stage.
+\item \code{"percent"}: the gauging's departure from the curve as a percentage of
+the fitted discharge, \code{100 * (observed - fitted) / fitted}. Unlike the
+other types, it is calculated on discharge whatever scale the model is
+fitted on, so it reads the same for every fit.
 }
 }
 \examples{
@@ -45,4 +49,7 @@ head(residuals(fit))
 
 # the residuals in standard deviations, to check the variance scheme
 qqnorm(residuals(fit, type = "scaled"))
+
+# each gauging's departure from the curve, in percent
+head(residuals(fit, type = "percent"))
 }

@@ -92,10 +92,10 @@ coef.rc_2seg_powerlaw <- function(object, ...) {
 #' The fitted discharge at each gauging, and the residuals: the gaugings'
 #' departures from the curve.
 #'
-#' Residuals are calculated on the scale the model is fitted on: the log
-#' scale for [rc_powerlaw_log()], and discharge, in cubic meters per second,
-#' for every other fit. Nothing is transformed back. The `type` of residual
-#' is one of:
+#' Residuals are calculated on the scale the model is fitted on, apart from
+#' the `"percent"` type: the log scale for [rc_powerlaw_log()], and
+#' discharge, in cubic meters per second, for every other fit. Nothing is
+#' transformed back. The `type` of residual is one of:
 #'
 #' * `"difference"`: observed minus fitted, so `log(observed) - log(fitted)`
 #'   for [rc_powerlaw_log()].
@@ -103,11 +103,15 @@ coef.rc_2seg_powerlaw <- function(object, ...) {
 #'   variance scheme gives at that stage (also known as Pearson
 #'   residuals). Use these to check the variance scheme: if it is right,
 #'   they spread about equally at every stage.
+#' * `"percent"`: the gauging's departure from the curve as a percentage of
+#'   the fitted discharge, `100 * (observed - fitted) / fitted`. Unlike the
+#'   other types, it is calculated on discharge whatever scale the model is
+#'   fitted on, so it reads the same for every fit.
 #'
 #' @param object A rating curve fit.
 #' @param ... Must be empty.
-#' @param type The type of residual: `"difference"` (the default) or
-#'   `"scaled"`.
+#' @param type The type of residual: `"difference"` (the default),
+#'   `"scaled"` or `"percent"`.
 #' @return A numeric vector, one value per gauging in `object$gaugings`.
 #' @examples
 #' fit <- rc_powerlaw(discharge, stage, data = thompson, variance = "prop")
@@ -116,6 +120,9 @@ coef.rc_2seg_powerlaw <- function(object, ...) {
 #'
 #' # the residuals in standard deviations, to check the variance scheme
 #' qqnorm(residuals(fit, type = "scaled"))
+#'
+#' # each gauging's departure from the curve, in percent
+#' head(residuals(fit, type = "percent"))
 #' @export
 fitted.rating_curve <- function(object, ...) {
   rlang::check_dots_empty()
@@ -128,23 +135,49 @@ fitted.rating_curve <- function(object, ...) {
 residuals.rating_curve <- function(
   object,
   ...,
-  type = c("difference", "scaled")
+  type = c("difference", "scaled", "percent")
 ) {
   rlang::check_dots_empty()
   type <- rlang::arg_match(type)
-  observed <- object$gaugings$discharge
-  fit <- stats::fitted(object)
-  if (inherits(object, "rc_powerlaw_log")) {
-    # fitted on the log scale, with the same standard deviation throughout
-    residual <- log(observed) - log(fit)
-    sd <- object$rse
-  } else {
-    # the weights are the reciprocals of the variances, up to the scale rse^2
-    residual <- observed - fit
-    sd <- object$rse / sqrt(object$weights_used)
+  residual_of(
+    object,
+    discharge = object$gaugings$discharge,
+    fit = stats::fitted(object),
+    type = type
+  )
+}
+
+
+# The residual of `discharge` about `fit`, the curve at the same stages.
+# Also turns confidence and prediction limits into limits for the
+# residuals. `sd` is the standard deviation at each stage, for scaled
+# residuals; the default is for the gaugings, in their order.
+residual_of <- function(
+  object,
+  discharge,
+  fit,
+  type,
+  sd = residual_sd(object)
+) {
+  if (type == "percent") {
+    return(100 * (discharge - fit) / fit)
   }
+  logged <- inherits(object, "rc_powerlaw_log")
+  residual <- if (logged) log(discharge) - log(fit) else discharge - fit
   if (type == "scaled") {
     residual <- residual / sd
   }
   residual
+}
+
+
+# The standard deviation the fit's variance scheme gives each gauging, on
+# the scale the model is fitted on.
+residual_sd <- function(object) {
+  if (inherits(object, "rc_powerlaw_log")) {
+    # fitted on the log scale, with the same standard deviation throughout
+    return(rep(object$rse, nrow(object$gaugings)))
+  }
+  # the weights are the reciprocals of the variances, up to the scale rse^2
+  object$rse / sqrt(object$weights_used)
 }
