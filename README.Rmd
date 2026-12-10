@@ -150,6 +150,14 @@ full reference and the vignettes:
 - `vignette("screening")`: using the field-visit record to question
   gaugings before fitting.
 
+The methods, their assumptions and their limitations are reviewed in a
+companion manuscript, which uses this package for its examples:
+
+Coia, V., Moore, R. D., and Whitfield, P. H. (in preparation). Statistical
+approaches for quantifying the relationship between stream discharge and
+stage for stable channel conditions: principles, assumptions and
+limitations.
+
 ## Related software
 
 Most agencies build ratings in commercial hydrometric data systems:
