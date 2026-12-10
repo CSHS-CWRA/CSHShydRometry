@@ -28,7 +28,7 @@ remotes::install_github("CSHS-CWRA/CSHShydRometry")
 
 ## A first rating curve
 
-The package comes with 93 gaugings from the Thompson River (Water Survey
+The package comes with 90 gaugings from the Thompson River (Water Survey
 of Canada station 08LF051), with `stage` in meters and `discharge` in
 cubic meters per second. Rating curves are drawn with stage on the
 vertical axis:
@@ -50,7 +50,7 @@ of the scatter grow in proportion to the flow, with `variance = "prop"`:
 fit <- rc_powerlaw(discharge, stage, data = thompson, variance = "prop")
 coef(fit)
 #>         a         b         c 
-#> 52.487716  1.879973 -1.303340
+#> 52.366455  1.879967 -1.306469
 ```
 
 ## Confidence and prediction limits
@@ -64,9 +64,9 @@ predict(fit, new_stage = c(1, 3, 6), conflev = 0.95, predlev = 0.95)
 #> # A tibble: 3 × 6
 #>   stage   fit ci_lwr ci_upr pi_lwr pi_upr
 #>   <dbl> <dbl>  <dbl>  <dbl>  <dbl>  <dbl>
-#> 1     1  252.   249.   255.   232.   272.
-#> 2     3  816.   806.   826.   750.   882.
-#> 3     6 2205.  2178.  2232.  2027.  2383.
+#> 1     1  252.   249.   255.   231.   272.
+#> 2     3  815.   805.   825.   749.   881.
+#> 3     6 2202.  2175.  2229.  2023.  2380.
 ```
 
 Leave out `new_stage` to cover the range of the gaugings, which is handy
@@ -110,12 +110,12 @@ predict(fit, new_stage = 3, conflev = 0.95)
 #> # A tibble: 1 × 4
 #>   stage   fit ci_lwr ci_upr
 #>   <dbl> <dbl>  <dbl>  <dbl>
-#> 1     3  816.   806.   826.
+#> 1     3  815.   805.   825.
 predict(fit_poly, new_stage = 3, conflev = 0.95)
 #> # A tibble: 1 × 4
 #>   stage   fit ci_lwr ci_upr
 #>   <dbl> <dbl>  <dbl>  <dbl>
-#> 1     3  812.   802.   821.
+#> 1     3  811.   802.   820.
 ```
 
 ## Two-segment curves
@@ -160,6 +160,8 @@ the full reference and the vignettes:
   and every way the package fits a curve.
 - `vignette("uncertainty")`: confidence and prediction limits, what they
   assume, and where they mislead.
+- `vignette("screening")`: using the field-visit record to question
+  gaugings before fitting.
 
 ## Related software
 
@@ -173,12 +175,12 @@ proprietary.
 
 Open-source tools for fitting rating curves are mostly Bayesian:
 
-| Software | Language | Approach |
-|----|----|----|
-| [BaRatin / BaRatinAGE](https://github.com/BaRatin-tools/BaRatinAGE) (INRAE) | Fortran, with a graphical interface | Bayesian; priors from the hydraulic controls; multi-segment curves through a configuration matrix |
-| [RBaM](https://CRAN.R-project.org/package=RBaM) (INRAE) | R | R interface to BaM, the engine behind BaRatin |
-| [bdrc](https://CRAN.R-project.org/package=bdrc) | R | Bayesian hierarchical power law and generalized power law, with constant or varying scatter |
-| [ratingcurve](https://github.com/thodson-usgs/ratingcurve) (USGS, provisional) | Python | Bayesian segmented power law, with PyMC |
+| Software                                                                       | Language                            | Approach                                                                                          |
+|--------------------------------------------------------------------------------|-------------------------------------|---------------------------------------------------------------------------------------------------|
+| [BaRatin / BaRatinAGE](https://github.com/BaRatin-tools/BaRatinAGE) (INRAE)    | Fortran, with a graphical interface | Bayesian; priors from the hydraulic controls; multi-segment curves through a configuration matrix |
+| [RBaM](https://CRAN.R-project.org/package=RBaM) (INRAE)                        | R                                   | R interface to BaM, the engine behind BaRatin                                                     |
+| [bdrc](https://CRAN.R-project.org/package=bdrc)                                | R                                   | Bayesian hierarchical power law and generalized power law, with constant or varying scatter       |
+| [ratingcurve](https://github.com/thodson-usgs/ratingcurve) (USGS, provisional) | Python                              | Bayesian segmented power law, with PyMC                                                           |
 
 CSHShydRometry instead fits by least squares, with no priors to specify.
 Its limits come from the delta method or a bootstrap, and it has
@@ -224,7 +226,6 @@ American Stream Hydrographers (NASH; Moore, Brzoza, and Whitfield,
 the [CSHShydRology](https://cshs.cwra.org/en/hydrology/) package.
 
 <p>
-
 <img src="man/figures/logo-cshs.png" alt="CSHS logo" width="180">   
 <img src="man/figures/logo-nash.png" alt="NASH logo" width="110">
 </p>

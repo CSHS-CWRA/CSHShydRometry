@@ -39,7 +39,7 @@ remotes::install_github("CSHS-CWRA/CSHShydRometry")
 
 ## A first rating curve
 
-The package comes with 93 gaugings from the Thompson River (Water Survey of
+The package comes with 90 gaugings from the Thompson River (Water Survey of
 Canada station 08LF051), with `stage` in meters and `discharge` in cubic
 meters per second. Rating curves are drawn with stage on the vertical axis:
 
@@ -147,6 +147,8 @@ full reference and the vignettes:
   every way the package fits a curve.
 - `vignette("uncertainty")`: confidence and prediction limits, what they
   assume, and where they mislead.
+- `vignette("screening")`: using the field-visit record to question
+  gaugings before fitting.
 
 ## Related software
 

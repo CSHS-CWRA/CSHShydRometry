@@ -1,0 +1,242 @@
+---
+title: "Screening gaugings with the field-visit record"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Screening gaugings with the field-visit record}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  fig.width = 6,
+  fig.height = 4.2,
+  out.width = "100%"
+)
+```
+
+A rating curve is only as good as the gaugings it is fitted to. Before
+fitting, it is worth asking of each gauging: was it measured the same way,
+at the same place, in the same channel as the others? The stage and the
+discharge cannot answer that, but the rest of the field-visit record often
+can.
+
+This vignette shows some questions to put to that record, using
+`thompson_full`. It adds no functions: each check is a few lines of R, and
+what counts as unusual depends on the station. The checks raise questions
+about gaugings. Whether to keep one is a judgment for someone who knows the
+station.
+
+```{r setup}
+library(CSHShydRometry)
+```
+
+## The field-visit record
+
+`thompson_full` has every field visit to the Thompson River station from
+1994 to 2024. Most visits only read the stage; the rest measured the
+discharge.
+
+```{r}
+table(thompson_full$activity)
+```
+
+`thompson` has the discharge measurements, one per visit, with only the
+columns a rating curve needs. To screen them, bring back the other columns
+by matching each gauging to its row in the full record:
+
+```{r}
+visit_key <- paste(
+  as.Date(thompson_full$datetime),
+  thompson_full$discharge
+)
+rows <- match(paste(thompson$date, thompson$discharge), visit_key)
+gaugings <- thompson_full[rows, ]
+names(gaugings)
+```
+
+## Does each measurement agree with itself?
+
+A discharge measurement is a cross-sectional area times a mean velocity,
+and the record gives all three. Their ratio should be 1:
+
+```{r}
+gaugings$ratio <- with(gaugings, area * velocity / discharge)
+summary(gaugings$ratio)
+```
+
+Most are within a fraction of a percent. A ratio that is not points to a
+value that was entered wrongly or revised without the others:
+
+```{r}
+off <- which(abs(gaugings$ratio - 1) > 0.03)
+gaugings[off, c("datetime", "discharge", "area", "velocity", "ratio")]
+```
+
+These `r length(off)` gaugings, all from 1998 and 1999, have a discharge
+6 to 7% below their area times velocity. The record does not say which
+number is wrong, so this is a question for the agency before it is a reason
+to drop them.
+
+## Was it measured in the same place?
+
+The record has no column for where in the reach a measurement was made.
+The width of the measured section is the next best thing: at one
+cross-section, width rises smoothly with stage.
+
+```{r}
+plot(stage ~ width, data = gaugings,
+     xlab = "Width of the measured section (m)", ylab = "Stage (m)")
+```
+
+Most gaugings follow one line, and four sit far to its right:
+
+```{r}
+wide <- which(gaugings$width > 150)
+gaugings[wide, c("datetime", "stage", "width", "area", "remarks")]
+```
+
+At stages of 5 to 7 m the section is usually 110 to 120 m wide; these four
+high-flow measurements, from 2010 to 2014, are 170 to 190 m wide. They were
+made across a different section, or along a different path, from the rest.
+The remarks do not say why, though one names an acoustic profiler.
+
+That matters for the rating only if the discharge differs as a result,
+which comes up again below.
+
+## Has the channel changed?
+
+If the bed fills in, with a bar or a dune, the area at a given stage
+shrinks; if it scours, the area grows. So the area that goes with each
+stage, followed over time, shows changes in the channel at the measuring
+section.
+
+A smooth curve of area against stage gives the area expected at each
+stage, and each gauging's departure from it, here as a percentage:
+
+```{r}
+area_curve <- loess(
+  log(area) ~ stage,
+  data = gaugings,
+  na.action = na.exclude
+)
+area_departure <- 100 * residuals(area_curve)
+```
+
+```{r}
+plot(gaugings$datetime, area_departure,
+     xlab = "Date of gauging", ylab = "Departure from usual area (%)")
+abline(h = 0, col = "grey")
+points(gaugings$datetime[wide], area_departure[wide], pch = 19)
+has_area <- !is.na(area_departure)
+trend <- lowess(
+  gaugings$datetime[has_area],
+  area_departure[has_area],
+  f = 0.3
+)
+lines(trend, lwd = 2)
+```
+
+The smooth line stays within a couple of percent of zero, so the section
+has not filled or scoured much in thirty years. A feature that came and
+went, such as a dune, would show as a run of gaugings on one side of zero
+that later returns.
+
+The largest departures are from 2010 to 2014. The four wide gaugings
+(filled points) are among them, as expected for a different section, and
+so is the largest of all:
+
+```{r}
+low <- which.min(area_departure)
+gaugings[low, c("datetime", "stage", "width", "area", "velocity")]
+```
+
+This gauging has an area a fifth smaller than its stage suggests and a
+velocity to match, with an ordinary width. The same check works for
+`velocity`, and a gauging that is unusual in both, in opposite directions,
+was probably measured at a different section, since the discharge is the
+same wherever it is measured.
+
+## Do the unusual gaugings miss the curve?
+
+A gauging that was measured differently is only a problem for the rating
+if its discharge is affected. To see, fit a curve and look at each
+gauging's departure from it, as in `vignette("fitting")`:
+
+```{r}
+fit <- rc_powerlaw_log(discharge, stage, data = thompson)
+departure <- 100 * residuals(fit)
+```
+
+```{r}
+plot(thompson$stage, departure,
+     xlab = "Stage (m)", ylab = "Departure from the curve (%)")
+abline(h = 0, col = "grey")
+points(thompson$stage[wide], departure[wide], pch = 19)
+```
+
+All four wide gaugings (filled points) plot above the curve, by
+`r round(min(departure[wide]))` to `r round(max(departure[wide]))`%:
+
+```{r}
+round(departure[wide], 1)
+```
+
+Among all `r sum(thompson$stage > 5)` gaugings above 5 m, departures run
+from `r round(min(departure[thompson$stage > 5]))` to
+`r round(max(departure[thompson$stage > 5]))`%, so these four are not
+outliers. But four out of four on one side is a pattern worth a question:
+does the wider section, or the method used there, measure more flow? At
+the top of the curve, where gaugings are few, four gaugings carry weight.
+
+Any column can stand in for `wide` here. The Water Survey's own rating
+table, where recorded, and the approval:
+
+```{r}
+tapply(departure, gaugings$rating_table, mean) |> round(1)
+tapply(departure, gaugings$approval, mean) |> round(1)
+```
+
+## Reading the remarks
+
+The remarks are free text, written by whoever made the visit, so they
+cannot be tabulated. They can be searched:
+
+```{r}
+mentions <- function(pattern) {
+  grepl(pattern, gaugings$remarks, ignore.case = TRUE)
+}
+sum(mentions("debris"))
+sum(mentions("wind"))
+sum(mentions("boat"))
+```
+
+```{r}
+strtrim(gaugings$remarks[mentions("debris")], 70)
+```
+
+Remarks are recorded for `r sum(!is.na(gaugings$remarks))` of the
+`r nrow(gaugings)` gaugings, all since 2010, and remarks on the
+control for only `r sum(!is.na(gaugings$control_remarks))`. A search that
+finds nothing before 2010 means nothing was written down, not
+that nothing happened.
+
+## What the record cannot say
+
+Whether these checks are possible depends on what the agency recorded.
+This record has no measuring location, no method column and no remarks
+before 2010, so the width and the area stand in for them. Another
+station's record may name the section and the method outright, or may have
+only the stage and the discharge.
+
+What the checks give is a short list of gaugings and questions to take to
+the people who know the station:
+
+* the three gaugings from 1998 and 1999 whose area, velocity and discharge
+  disagree;
+* the four wide high-flow gaugings from 2010 to 2014, which all plot above
+  the curve;
+* the gauging of `r format(gaugings$datetime[low], "%Y-%m-%d")`, with an
+  area a fifth smaller than expected.

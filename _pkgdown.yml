@@ -35,6 +35,10 @@ reference:
     contents:
       - starts_with("predict.")
 
+  - title: Rating tables
+    contents:
+      - rating_table
+
   - title: Fitted curves
     desc: What a fit contains, and the methods every fit shares.
     contents:
@@ -46,3 +50,4 @@ reference:
   - title: Data
     contents:
       - thompson
+      - thompson_full

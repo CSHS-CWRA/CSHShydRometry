@@ -18,6 +18,17 @@
   or `"compound"`), and tries several starting breakpoints and keeps the best
   fit.
 
+* New dataset `thompson_full` has every field visit to the Thompson River
+  station, 1994 to 2024. `thompson` keeps one discharge measurement per visit
+  (90, down from 93), and gains an `approval` column marking the
+  provisional ones.
+
+* New `rating_table()` makes a table of stage and discharge from a fitted
+  curve, by default from the lowest gauged stage to 20% above the highest.
+
+* New vignette, `vignette("screening")`, uses the field-visit record to
+  question gaugings before fitting.
+
 * Bug fixes: `rc_poly(degree = 1)` fitted spurious higher-order terms, and
   user-supplied weights fell out of step with the gaugings when any had a
   missing value.
