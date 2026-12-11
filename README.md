@@ -171,6 +171,22 @@ Statistical approaches for quantifying the relationship between stream
 discharge and stage for stable channel conditions: principles,
 assumptions and limitations.
 
+## Related publications
+
+Hydrometry is a big topic with lots of relevant pieces. Here is a list
+of some of these pieces, and why it’s a good idea to read them.
+
+- Moore, R. D., and Whitfield, P. (2026). Quantifying stage-discharge
+  relationships for producing streamflow data: a review of hydraulic
+  principles, models, and applications. *Confluence: Journal of
+  Watershed Science and Management*, 8(2), 26 pp.
+  <https://doi.org/10.22230/jwsm.2026v8n2a73>
+
+  This covers the hydraulic principles that give rise to rating curves.
+  Read it to get a better idea of which model suits your station, which
+  gaugings to use when fitting the curve, and what to look for when
+  checking their quality.
+
 ## Related software
 
 Most agencies build ratings in commercial hydrometric data systems:
@@ -230,8 +246,9 @@ the Canadian Water Resources Association (CWRA): the [Canadian Society
 for Hydrological Sciences
 (CSHS)](https://cwra.org/en/affiliates-programs/cshs/) and the North
 American Stream Hydrographers (NASH; Moore, Brzoza, and Whitfield,
-2023). The package’s name recognizes the support of the CSHS, following
-the [CSHShydRology](https://cshs.cwra.org/en/hydrology/) package.
+2023). The CSHS is responsible for maintaining the package, and the
+package’s name recognizes its support, following the
+[CSHShydRology](https://cshs.cwra.org/en/hydrology/) package.
 
 <p>
 <img src="man/figures/logo-cshs.png" alt="CSHS logo" width="180">   
@@ -241,7 +258,7 @@ the [CSHShydRology](https://cshs.cwra.org/en/hydrology/) package.
 Moore, R. D., Brzoza, D. R., and Whitfield, P. H. (2023). Introducing
 the North American Stream Hydrographers (NASH). *Confluence: Journal of
 Watershed Science and Management*, 6(1), 1–4.
-<https://doi.org/10.22230/jwsm.2023v16n1a41>
+<https://doi.org/10.22230/jwsm.2023v6n1a41>
 
 ## Contributing
 
