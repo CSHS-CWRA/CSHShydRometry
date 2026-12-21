@@ -4,11 +4,11 @@
 #'
 #' Stage and discharge measurements from Water Survey of Canada station
 #' 08LF051, Thompson River near Spences Bridge, British Columbia, used in the
-#' examples: one discharge measurement for each visit from 1994 to 2024,
-#' in date order. These are the discharge rows of [thompson_full], which
-#' has every field visit. On three days (2011-12-13, 2013-05-29 and
-#' 2019-08-12) the visit made a second measurement, such as a check; only
-#' the main one is kept here.
+#' examples: every discharge measurement from 1994 to 2024, in time order.
+#' These are the discharge rows of [thompson_full], which has every field
+#' visit. On three days (2011-12-13, 2013-05-29 and 2019-08-12) two
+#' measurements were made, by different methods or boats; the Water Survey
+#' confirmed that both are valid, so both are kept.
 #'
 #' Reported uncertainties are available for only 19 of the gaugings, so
 #' `uncertainty_pct` is mostly `NA`. It is a percentage of the discharge at
@@ -20,14 +20,14 @@
 #' The rating at the station has shifted over the decades: gaugings from
 #' different periods depart from a single fitted curve by several percent in
 #' opposite directions, and the Water Survey's rating table changed three
-#' times between 2020 and 2024. A curve fitted to all 90 gaugings is fine for
+#' times between 2020 and 2024. A curve fitted to all 93 gaugings is fine for
 #' illustration, but a rating for a given period should use gaugings from a
 #' period of stable channel conditions; see `vignette("fitting")`.
 #'
-#' Four gaugings from 2013 to 2015, and all of them since June 2022, are
+#' Five gaugings from 2013 to 2015, and all of them since June 2022, are
 #' still provisional (see `approval`), and the Water Survey may revise them.
 #'
-#' @format A tibble with 90 rows and 6 columns:
+#' @format A tibble with 93 rows and 6 columns:
 #' \describe{
 #'   \item{date}{Date of the measurement.}
 #'   \item{stage}{Stage, in meters (the mean gauge height for the visit).}
@@ -54,7 +54,7 @@
 #' Every field visit to Water Survey of Canada station 08LF051, Thompson
 #' River near Spences Bridge, British Columbia, from 1994 to 2024, in time
 #' order. Most visits record only the stage; [thompson] has the discharge
-#' measurements, one per visit.
+#' measurements.
 #'
 #' Visits after November 2024 are left out because many of them are still
 #' provisional. The Water Survey's export gives a remark, a control

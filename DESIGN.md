@@ -145,8 +145,12 @@ and `coef()`.
 
 **Decision.** `predict()` returns a tibble with the same columns whatever the
 model, method or variance scheme: `stage`, `fit`, and, when asked for,
-`ci_lwr`/`ci_upr` and `pi_lwr`/`pi_upr`. A quantity that cannot be computed
-is `NA`, not a missing column.
+`ci_lwr`/`ci_upr`, `pi_lwr`/`pi_upr` and `pred_sd`. A quantity that cannot
+be computed is `NA`, not a missing column. `pred_sd` is the prediction
+standard deviation, of a new gauging about the fitted curve, and not the
+standard error of the curve. It is in the units of discharge: for a fit on
+the log scale it is the standard deviation of the lognormal distribution
+the fit implies for a new gauging.
 
 **Why.** Results from different approaches then stack with `rbind()`. Tables
 are always tibbles, and the package imports from tibble so that loading it

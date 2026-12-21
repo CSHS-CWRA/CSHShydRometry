@@ -19,9 +19,9 @@
   fit.
 
 * New dataset `thompson_full` has every field visit to the Thompson River
-  station, 1994 to 2024. `thompson` keeps one discharge measurement per visit
-  (90, down from 93), and gains an `approval` column marking the
-  provisional ones.
+  station, 1994 to 2024. `thompson` gains an `approval` column marking the
+  provisional gaugings, and its gauging on 2002-08-23 is now 634 m³/s, not
+  635, as the Water Survey confirmed.
 
 * New `rating_table()` makes a table of stage and discharge from a fitted
   curve, by default from the lowest gauged stage to 20% above the highest.
@@ -39,6 +39,14 @@
 * `predict()` accepts missing stages: a `new_stage` that is `NA` gives a row
   of `NA`s, where asking for limits was an error for most fits. A daily stage record with
   gaps now gives a discharge series of the same length.
+
+* `predict()` gains `pred_sd = TRUE`, which adds the prediction standard
+  deviation as a column: the standard deviation of a new gauging about the
+  fitted curve, which the prediction limits are built from.
+
+* `vignette("uncertainty")` has a new section, "Checking new gaugings",
+  which holds back the recent Thompson gaugings and checks them against a
+  curve fitted to the earlier ones.
 
 * `residuals()` and `plot()` take `new_stage` and `new_discharge`, to check
   gaugings the curve was not fitted to. `residuals()` gains

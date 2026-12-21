@@ -4,7 +4,14 @@
 \alias{predict.rc_powerlaw}
 \title{Predict method for rc_powerlaw objects}
 \usage{
-\method{predict}{rc_powerlaw}(object, ..., new_stage = NULL, conflev = NULL, predlev = NULL)
+\method{predict}{rc_powerlaw}(
+  object,
+  ...,
+  new_stage = NULL,
+  conflev = NULL,
+  predlev = NULL,
+  pred_sd = FALSE
+)
 }
 \arguments{
 \item{object}{An \code{rc_powerlaw} object.}
@@ -23,11 +30,22 @@ confidence limits are returned.}
 
 \item{predlev}{The prediction level for the prediction limits; if NULL, no
 prediction limits are returned.}
+
+\item{pred_sd}{If \code{TRUE}, add the prediction standard deviation as a
+column, \code{pred_sd}: the standard deviation of a new gauging about the
+fitted curve at each stage, which the prediction limits are built from.
+It combines the uncertainty of the curve with the scatter of a gauging,
+so it is not the standard error of the fitted curve. It is in the
+units of discharge: for \code{\link[=rc_powerlaw_log]{rc_powerlaw_log()}}, which takes a new gauging
+to be lognormal about the curve, it is the standard deviation of that
+lognormal distribution. It is \code{NA} where the fit has no prediction
+limits.}
 }
 \value{
 A tibble with the stages (\code{stage}), the predicted discharges
 (\code{fit}) and, if requested, the lower and upper confidence limits
-(\code{ci_lwr}, \code{ci_upr}) and prediction limits (\code{pi_lwr}, \code{pi_upr}).
+(\code{ci_lwr}, \code{ci_upr}), prediction limits (\code{pi_lwr}, \code{pi_upr}) and
+prediction standard deviation (\code{pred_sd}).
 }
 \description{
 Predict method for rc_powerlaw objects

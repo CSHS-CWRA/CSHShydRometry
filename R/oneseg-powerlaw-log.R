@@ -8,6 +8,17 @@
 #' back-transformed curve estimates the geometric mean discharge at each stage
 #' (also the median, when the scatter on the log scale is symmetric).
 #'
+#' @section What the curve estimates:
+#' The geometric mean is below the arithmetic mean, by a factor that grows
+#' with the scatter: about 0.05% when the scatter is 3% of the discharge,
+#' 0.5% when it is 10%, and 2% when it is 20%. If the discharge record will
+#' be summed or averaged, as for daily means, volumes or loads, the
+#' arithmetic mean is the one wanted, because the shortfall is the same at
+#' every time step and does not average out. Fit on the original scale
+#' instead, with `rc_powerlaw(variance = "prop")`, which assumes the same
+#' scatter, or use `a_corrected` (see "Value"). For one discharge at one
+#' time, the geometric mean is a fair typical value.
+#'
 #' @section The offset:
 #' \eqn{c} is the offset: for a single power law, the stage at which the flow
 #' would stop. When it is estimated, the fit is nonlinear in \eqn{c} and is
@@ -152,20 +163,29 @@ predict.rc_powerlaw_log <- function(
   ...,
   new_stage = NULL,
   conflev = NULL,
-  predlev = NULL
+  predlev = NULL,
+  pred_sd = FALSE
 ) {
   rlang::check_dots_empty()
+  checkmate::assert_flag(pred_sd)
   checkmate::assert_number(conflev, null.ok = TRUE, lower = 0, upper = 1)
   checkmate::assert_number(predlev, null.ok = TRUE, lower = 0, upper = 1)
   if (anyNA(new_stage)) {
-    return(predict_at_present(new_stage, conflev, predlev, function(stage) {
-      stats::predict(
-        object,
-        new_stage = stage,
-        conflev = conflev,
-        predlev = predlev
-      )
-    }))
+    return(predict_at_present(
+      new_stage,
+      conflev,
+      predlev,
+      pred_sd = pred_sd,
+      compute = function(stage) {
+        stats::predict(
+          object,
+          new_stage = stage,
+          conflev = conflev,
+          predlev = predlev,
+          pred_sd = pred_sd
+        )
+      }
+    ))
   }
   stage <- if (is.null(new_stage)) stage_grid(object) else new_stage
   # NA stages are allowed, and come back as NA rows; Inf is an error
@@ -211,5 +231,9 @@ predict.rc_powerlaw_log <- function(
     colnames(pi_mat) <- c("pi_lwr", "pi_upr")
     out_df <- cbind(out_df, as.data.frame(pi_mat))
   }
-  tibble::as_tibble(out_df)
+  out_df <- tibble::as_tibble(out_df)
+  if (pred_sd) {
+    out_df <- add_pred_sd(out_df, object)
+  }
+  out_df
 }

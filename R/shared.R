@@ -183,12 +183,19 @@ fit_loss <- function(discharge, mu, w, variance_type) {
 #' results are put back in place.
 #'
 #' @param stage The stages asked for, possibly with `NA`s.
-#' @param conflev,predlev The levels asked for, which decide the columns.
+#' @param conflev,predlev,pred_sd What was asked for, which decides the
+#'   columns.
 #' @param compute A function of the stages that are present, returning the
 #'   tibble `predict()` gives for them. Not called if every stage is `NA`.
 #' @return A tibble with a row for each of `stage`.
 #' @noRd
-predict_at_present <- function(stage, conflev, predlev, compute) {
+predict_at_present <- function(
+  stage,
+  conflev,
+  predlev,
+  compute,
+  pred_sd = FALSE
+) {
   checkmate::assert_numeric(
     stage,
     min.len = 1,
@@ -199,7 +206,8 @@ predict_at_present <- function(stage, conflev, predlev, compute) {
   columns <- c(
     "fit",
     if (!is.null(conflev)) c("ci_lwr", "ci_upr"),
-    if (!is.null(predlev)) c("pi_lwr", "pi_upr")
+    if (!is.null(predlev)) c("pi_lwr", "pi_upr"),
+    if (pred_sd) "pred_sd"
   )
   out <- tibble::tibble(stage = stage)
   out[columns] <- NA_real_

@@ -184,6 +184,15 @@ rc_powerlaw <- function(
 #'   1000 equally spaced stages spanning the observed range is used.
 #'   A stage that is `NA` gives a row of `NA`s, so there is a row for each
 #'   stage given.
+#' @param pred_sd If `TRUE`, add the prediction standard deviation as a
+#'   column, `pred_sd`: the standard deviation of a new gauging about the
+#'   fitted curve at each stage, which the prediction limits are built from.
+#'   It combines the uncertainty of the curve with the scatter of a gauging,
+#'   so it is not the standard error of the fitted curve. It is in the
+#'   units of discharge: for [rc_powerlaw_log()], which takes a new gauging
+#'   to be lognormal about the curve, it is the standard deviation of that
+#'   lognormal distribution. It is `NA` where the fit has no prediction
+#'   limits.
 #' @param ... Must be empty. Present so that every argument after it has to
 #'   be named in full; a misspelt or unsupported argument is an error, not
 #'   silently ignored.
@@ -213,27 +222,37 @@ rc_powerlaw <- function(
 #' [rc_powerlaw_log()] with `offset` given.
 #' @return A tibble with the stages (`stage`), the predicted discharges
 #'   (`fit`) and, if requested, the lower and upper confidence limits
-#'   (`ci_lwr`, `ci_upr`) and prediction limits (`pi_lwr`, `pi_upr`).
+#'   (`ci_lwr`, `ci_upr`), prediction limits (`pi_lwr`, `pi_upr`) and
+#'   prediction standard deviation (`pred_sd`).
 #' @export
 predict.rc_powerlaw <- function(
   object,
   ...,
   new_stage = NULL,
   conflev = NULL,
-  predlev = NULL
+  predlev = NULL,
+  pred_sd = FALSE
 ) {
   rlang::check_dots_empty()
+  checkmate::assert_flag(pred_sd)
   checkmate::assert_number(conflev, null.ok = TRUE, lower = 0, upper = 1)
   checkmate::assert_number(predlev, null.ok = TRUE, lower = 0, upper = 1)
   if (anyNA(new_stage)) {
-    return(predict_at_present(new_stage, conflev, predlev, function(stage) {
-      stats::predict(
-        object,
-        new_stage = stage,
-        conflev = conflev,
-        predlev = predlev
-      )
-    }))
+    return(predict_at_present(
+      new_stage,
+      conflev,
+      predlev,
+      pred_sd = pred_sd,
+      compute = function(stage) {
+        stats::predict(
+          object,
+          new_stage = stage,
+          conflev = conflev,
+          predlev = predlev,
+          pred_sd = pred_sd
+        )
+      }
+    ))
   }
   predlim <- !is.null(predlev)
   conflim <- !is.null(conflev)
@@ -253,9 +272,18 @@ predict.rc_powerlaw <- function(
   mod <- object[["model"]]
   if (inherits(mod, "gnls")) {
     # the power was estimated, by nlme::gnls()
-    return(gnls_limits(
-      mod, stage_df, object$curve_parameters, object$variance$exponent, conflev, predlev
-    ))
+    out_df <- gnls_limits(
+      mod,
+      stage_df,
+      object$curve_parameters,
+      object$variance$exponent,
+      conflev,
+      predlev
+    )
+    if (pred_sd) {
+      out_df <- add_pred_sd(out_df, object)
+    }
+    return(out_df)
   }
   yvec <- unname(stats::predict(mod, newdata = stage_df))
   out_df <- data.frame(stage = stage, fit = yvec)
@@ -308,6 +336,9 @@ predict.rc_powerlaw <- function(
     out_df <- cbind(out_df, as.data.frame(pi_mat))
   }
   out_df <- tibble::as_tibble(out_df)
+  if (pred_sd) {
+    out_df <- add_pred_sd(out_df, object)
+  }
   out_df
 }
 

@@ -48,7 +48,7 @@ thompson_full
 Every field visit to Water Survey of Canada station 08LF051, Thompson
 River near Spences Bridge, British Columbia, from 1994 to 2024, in time
 order. Most visits record only the stage; \link{thompson} has the discharge
-measurements, one per visit.
+measurements.
 }
 \details{
 Visits after November 2024 are left out because many of them are still

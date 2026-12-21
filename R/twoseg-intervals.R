@@ -9,7 +9,7 @@
 #'
 #' @param object An `rc_2seg_powerlaw` fit.
 #' @param ... Must be empty.
-#' @param new_stage,conflev,predlev,B,seed,max_tries_factor As in
+#' @param new_stage,conflev,predlev,pred_sd,B,seed,max_tries_factor As in
 #'   [predict.rc_2seg_powerlaw()].
 #' @return A tibble, with attribute `"B_success"`.
 #' @noRd
@@ -19,6 +19,7 @@ boot_limits_2seg <- function(
   new_stage = NULL,
   conflev = NULL,
   predlev = NULL,
+  pred_sd = FALSE,
   B = 1000,
   seed = NULL,
   max_tries_factor = 3
@@ -136,12 +137,10 @@ boot_limits_2seg <- function(
   # using a t-quantile on the fit's residual df. (A fully nonparametric version
   # -- resampling a residual per grid point -- is very jagged because the
   # residual pool is small, so we use the smooth variance-combine instead.)
-  if (!is.null(predlev)) {
+  if (!is.null(predlev) || pred_sd) {
     if (wts_code == "spec") {
-      out$pi_lwr <- NA_real_
-      out$pi_upr <- NA_real_
+      sd_new <- rep(NA_real_, length(fit_grid))
     } else {
-      tq <- stats::qt(1 - (1 - predlev) / 2, df = stats::df.residual(mod0))
       # curve uncertainty
       se_boot <- apply(boot_mat, 2, stats::sd, na.rm = TRUE)
       s_obs <- if (wts_code == "prop") {
@@ -149,9 +148,15 @@ boot_limits_2seg <- function(
       } else {
         rep(stats::sd(resid_pool), length(fit_grid)) # homoscedastic
       }
-      half <- tq * sqrt(se_boot^2 + s_obs^2)
-      out$pi_lwr <- fit_grid - half
-      out$pi_upr <- fit_grid + half
+      sd_new <- sqrt(se_boot^2 + s_obs^2)
+    }
+    if (!is.null(predlev)) {
+      tq <- stats::qt(1 - (1 - predlev) / 2, df = stats::df.residual(mod0))
+      out$pi_lwr <- fit_grid - tq * sd_new
+      out$pi_upr <- fit_grid + tq * sd_new
+    }
+    if (pred_sd) {
+      out$pred_sd <- sd_new
     }
   }
 

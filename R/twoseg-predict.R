@@ -66,6 +66,14 @@
 #'   `NULL` to omit it.
 #' @param predlev Confidence level for the prediction interval, or `NULL` to
 #'   omit it.
+#' @param pred_sd If `TRUE`, add the prediction standard deviation as a
+#'   column, `pred_sd`: the standard deviation of a new gauging about the
+#'   fitted curve at each stage, which the prediction limits are built from.
+#'   It combines the uncertainty of the curve with the scatter of a gauging,
+#'   so it is not the standard error of the fitted curve. It is in the
+#'   units of discharge. It is `NA` where the fit has no prediction limits. With
+#'   `method = "boot"`, the curve's part is the spread of the refitted
+#'   curves.
 #' @param method Interval method:
 #'   \itemize{
 #'     \item `"delta"` (the default): the linearised delta method. Fast, but
@@ -115,22 +123,31 @@ predict.rc_2seg_powerlaw <- function(
   new_stage = NULL,
   conflev = NULL,
   predlev = NULL,
+  pred_sd = FALSE,
   method = c("delta", "boot")
 ) {
   method <- rlang::arg_match(method)
+  checkmate::assert_flag(pred_sd)
   checkmate::assert_number(conflev, null.ok = TRUE, lower = 0, upper = 1)
   checkmate::assert_number(predlev, null.ok = TRUE, lower = 0, upper = 1)
   if (anyNA(new_stage)) {
-    return(predict_at_present(new_stage, conflev, predlev, function(stage) {
-      stats::predict(
-        object,
-        new_stage = stage,
-        conflev = conflev,
-        predlev = predlev,
-        method = method,
-        ...
-      )
-    }))
+    return(predict_at_present(
+      new_stage,
+      conflev,
+      predlev,
+      pred_sd = pred_sd,
+      compute = function(stage) {
+        stats::predict(
+          object,
+          new_stage = stage,
+          conflev = conflev,
+          predlev = predlev,
+          pred_sd = pred_sd,
+          method = method,
+          ...
+        )
+      }
+    ))
   }
   # the work is done by an internal function for each method, which resolves
   # new_stage and checks that ... holds only arguments it takes
@@ -144,6 +161,7 @@ predict.rc_2seg_powerlaw <- function(
     new_stage = new_stage,
     conflev = conflev,
     predlev = predlev,
+    pred_sd = pred_sd,
     ...
   )
 }
@@ -158,7 +176,8 @@ predict.rc_2seg_powerlaw <- function(
 #'
 #' @param object An `rc_2seg_powerlaw` fit.
 #' @param ... Must be empty.
-#' @param new_stage,conflev,predlev As in [predict.rc_2seg_powerlaw()].
+#' @param new_stage,conflev,predlev,pred_sd As in
+#'   [predict.rc_2seg_powerlaw()].
 #' @return A tibble; see [predict.rc_2seg_powerlaw()] for the columns.
 #' @noRd
 delta_limits_2seg <- function(
@@ -166,7 +185,8 @@ delta_limits_2seg <- function(
   ...,
   new_stage = NULL,
   conflev = NULL,
-  predlev = NULL
+  predlev = NULL,
+  pred_sd = FALSE
 ) {
   rlang::check_dots_empty()
   stage <- if (is.null(new_stage)) stage_grid(object) else new_stage
@@ -243,5 +263,8 @@ delta_limits_2seg <- function(
     }
   }
   out_df <- tibble::as_tibble(out_df)
+  if (pred_sd) {
+    out_df <- add_pred_sd(out_df, object)
+  }
   out_df
 }

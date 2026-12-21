@@ -49,7 +49,7 @@ test_that("new gaugings get each type of residual", {
   expect_equal(spread$prediction^2, spread$curve^2 + spread$scatter^2)
   expect_equal(spread$scatter, fit$rse * curve)
   expect_equal(new("scaled"), (q - curve) / spread$prediction)
-  expect_equal(new("percentile"), pt(new("scaled"), df = 87))
+  expect_equal(new("percentile"), pt(new("scaled"), df = 90))
   # the curve is less certain beyond the gaugings
   expect_gt(spread$curve[3] / curve[3], spread$curve[1] / curve[1])
 })
@@ -57,7 +57,7 @@ test_that("new gaugings get each type of residual", {
 test_that("fitted gaugings have percentiles from their scaled residuals", {
   expect_equal(
     residuals(fit, type = "percentile"),
-    pt(residuals(fit, type = "scaled"), df = 87)
+    pt(residuals(fit, type = "scaled"), df = 90)
   )
 })
 

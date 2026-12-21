@@ -256,6 +256,25 @@ residual_df <- function(object) {
 }
 
 
+# Adds the prediction standard deviation to what predict() returned, for
+# `pred_sd = TRUE`, in the units of discharge. NA for a fit with no
+# prediction limits.
+add_pred_sd <- function(out, object) {
+  spread <- suppressMessages(spread_at(object, out$stage))
+  out$pred_sd <- spread$prediction
+  if (inherits(object, "rc_powerlaw_log")) {
+    # A fit on the log scale takes a new gauging to be lognormal about the
+    # curve, with `fit` its geometric mean; this is the lognormal's standard
+    # deviation, from that of its log.
+    # ponytail: treats the log as normal, where the limits use a t
+    # distribution, whose exponential has no finite standard deviation.
+    log_var <- spread$prediction^2
+    out$pred_sd <- out$fit * exp(log_var / 2) * sqrt(expm1(log_var))
+  }
+  out
+}
+
+
 # The standard deviations behind a fit's limits at each stage, on the scale
 # the model is fitted on: `curve`, of the fitted curve; `scatter`, of a
 # gauging about the curve; and `prediction`, of a new gauging about the

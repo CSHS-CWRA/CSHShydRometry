@@ -73,6 +73,12 @@ The curve's error depends on when the gaugings were made: its predictions
 are too low in the 1990s, too high in the 2000s, and so on. The Water
 Survey's own rating changed too, as the `rating_table` column records.
 
+Three days have two gaugings each: 2011-12-13, 2013-05-29 and 2019-08-12.
+The two were made one after the other, by different methods or with
+different boats, and the Water Survey confirmed that both are valid, so
+both are kept. They differ by up to 6%, a reminder that a gauging has
+measurement error of its own.
+
 For a rating to use in practice, you would choose a stable period and keep
 only its gaugings, for example with `subset(thompson, rating_table == "11")`.
 This vignette uses all `r nrow(thompson)` gaugings to illustrate the methods,
@@ -216,6 +222,22 @@ coef(fit_log)
 Back on the original scale, this curve estimates the geometric mean
 discharge at each stage, which is a little below the arithmetic mean.
 `fit_log$a_corrected` holds two versions of $a$ corrected for that.
+
+Which of the two you want depends on what the discharge record is for:
+
+- If the record will be summed or averaged, as for daily means, monthly
+  volumes or loads, you want the arithmetic mean. A curve for the geometric
+  mean understates every one of these by the same factor, and averaging
+  over more days does not remove it. The simplest way to get the arithmetic
+  mean is to fit on the original scale with `variance = "prop"`, as above,
+  which assumes the same scatter as the log scale does.
+- For one discharge at one time, the geometric mean is a fair "typical"
+  value: when the scatter on the log scale is symmetric it is also the
+  median, so the discharge is as likely to be above the curve as below it.
+
+The difference is small when the scatter is small. With scatter of 3% of
+the discharge, the geometric mean is about 0.05% below the arithmetic
+mean; with 10%, about 0.5%; and with 20%, about 2%.
 
 $c$ is the *offset*. For a single power law it is the stage at which the flow
 would stop, but with several segments it no longer is, so the package calls

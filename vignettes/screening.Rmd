@@ -43,7 +43,7 @@ discharge.
 table(thompson_full$activity)
 ```
 
-`thompson` has the discharge measurements, one per visit, with only the
+`thompson` has the discharge measurements, with only the
 columns a rating curve needs. To screen them, bring back the other columns
 by matching each gauging to its row in the full record:
 

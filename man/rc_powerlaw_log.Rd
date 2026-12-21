@@ -46,6 +46,19 @@ scale means the scatter in discharge is proportional to the flow, and the
 back-transformed curve estimates the geometric mean discharge at each stage
 (also the median, when the scatter on the log scale is symmetric).
 }
+\section{What the curve estimates}{
+
+The geometric mean is below the arithmetic mean, by a factor that grows
+with the scatter: about 0.05\% when the scatter is 3\% of the discharge,
+0.5\% when it is 10\%, and 2\% when it is 20\%. If the discharge record will
+be summed or averaged, as for daily means, volumes or loads, the
+arithmetic mean is the one wanted, because the shortfall is the same at
+every time step and does not average out. Fit on the original scale
+instead, with \code{rc_powerlaw(variance = "prop")}, which assumes the same
+scatter, or use \code{a_corrected} (see "Value"). For one discharge at one
+time, the geometric mean is a fair typical value.
+}
+
 \section{The offset}{
 
 \eqn{c} is the offset: for a single power law, the stage at which the flow

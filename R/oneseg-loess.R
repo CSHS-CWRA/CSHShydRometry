@@ -126,20 +126,29 @@ predict.rc_loess <- function(
   ...,
   new_stage = NULL,
   conflev = NULL,
-  predlev = NULL
+  predlev = NULL,
+  pred_sd = FALSE
 ) {
   rlang::check_dots_empty()
+  checkmate::assert_flag(pred_sd)
   checkmate::assert_number(conflev, null.ok = TRUE, lower = 0, upper = 1)
   checkmate::assert_number(predlev, null.ok = TRUE, lower = 0, upper = 1)
   if (anyNA(new_stage)) {
-    return(predict_at_present(new_stage, conflev, predlev, function(stage) {
-      stats::predict(
-        object,
-        new_stage = stage,
-        conflev = conflev,
-        predlev = predlev
-      )
-    }))
+    return(predict_at_present(
+      new_stage,
+      conflev,
+      predlev,
+      pred_sd = pred_sd,
+      compute = function(stage) {
+        stats::predict(
+          object,
+          new_stage = stage,
+          conflev = conflev,
+          predlev = predlev,
+          pred_sd = pred_sd
+        )
+      }
+    ))
   }
   predlim <- !is.null(predlev)
   conflim <- !is.null(conflev)
@@ -179,5 +188,8 @@ predict.rc_loess <- function(
     out_df$pi_upr <- NA_real_
   }
   out_df <- tibble::as_tibble(out_df)
+  if (pred_sd) {
+    out_df <- add_pred_sd(out_df, object)
+  }
   out_df
 }

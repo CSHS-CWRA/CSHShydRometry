@@ -10,6 +10,7 @@
   new_stage = NULL,
   conflev = NULL,
   predlev = NULL,
+  pred_sd = FALSE,
   method = c("delta", "boot")
 )
 }
@@ -35,6 +36,15 @@ gives a row of \code{NA}s, so there is a row for each stage given.}
 
 \item{predlev}{Confidence level for the prediction interval, or \code{NULL} to
 omit it.}
+
+\item{pred_sd}{If \code{TRUE}, add the prediction standard deviation as a
+column, \code{pred_sd}: the standard deviation of a new gauging about the
+fitted curve at each stage, which the prediction limits are built from.
+It combines the uncertainty of the curve with the scatter of a gauging,
+so it is not the standard error of the fitted curve. It is in the
+units of discharge. It is \code{NA} where the fit has no prediction limits. With
+\code{method = "boot"}, the curve's part is the spread of the refitted
+curves.}
 
 \item{method}{Interval method:
 \itemize{

@@ -217,6 +217,130 @@ safer guide for modest extrapolation. A polynomial or loess curve has no such
 basis outside the data. None of their limits accounts for the chance that
 the control itself changes at higher stages.
 
+## Checking new gaugings
+
+A curve is fitted to the gaugings on hand, and new ones keep coming. Each
+is a chance to ask whether the curve still describes the river. The way to
+look at a new gauging is the same as for the fitted ones, through its
+residual: `residuals()` and `plot()` take new gaugings, as `new_stage` and
+`new_discharge`, and give their residuals about the fitted curve.
+
+To see this at work, hold back the recent Thompson gaugings. Fit a curve to
+those before 2015, and treat the rest as new:
+
+```{r}
+early <- subset(thompson, date < as.Date("2015-01-01"))
+late <- subset(thompson, date >= as.Date("2015-01-01"))
+fit_early <- rc_powerlaw(
+  discharge,
+  stage,
+  data = early,
+  variance = "prop"
+)
+```
+
+Each type of residual says something different about a new gauging:
+
+- `"percent"` is its departure from the curve as a percentage of the
+  fitted discharge, the number hydrographers usually quote.
+- `"scaled"` is its departure in standard deviations.
+- `"percentile"` is where it falls in the distribution the curve predicts
+  for a gauging at that stage: 0.5 is on the curve, and 0.025 and 0.975
+  are the 95% prediction limits.
+
+```{r}
+late_residuals <- function(type) {
+  residuals(
+    fit_early,
+    type = type,
+    new_stage = late$stage,
+    new_discharge = late$discharge
+  )
+}
+checked <- tibble::tibble(
+  date = late$date,
+  stage = late$stage,
+  percent = late_residuals("percent"),
+  percentile = late_residuals("percentile")
+)
+checked
+```
+
+`plot()` draws the new gaugings as filled triangles, here with the 95%
+prediction limits:
+
+```{r}
+plot(
+  fit_early,
+  what = "percent",
+  predlev = 0.95,
+  new_stage = late$stage,
+  new_discharge = late$discharge,
+  col = "grey50"
+)
+```
+
+```{r, include = FALSE}
+outside <- checked$percentile < 0.025 | checked$percentile > 0.975
+runs <- rle(checked$percent < 0)
+longest <- max(runs$lengths[runs$values])
+```
+
+Taken one at a time, the new gaugings look fine: `r sum(outside)` of the
+`r nrow(late)` is outside the limits, and one in twenty is expected there by
+chance. So a single gauging says little. A pattern says more, and it shows
+when the departures are plotted in the order the gaugings were made:
+
+```{r}
+plot(
+  checked$date,
+  checked$percent,
+  pch = 17,
+  xlab = "Date of gauging",
+  ylab = "Departure from the curve (%)"
+)
+abline(h = 0, col = "grey")
+```
+
+The gaugings up to 2017 sit a little above the curve. Then, from 2019 to
+2022, `r longest` in a row fall below it, at low and high stages alike,
+before they return above. A gauging falls below the curve about half the
+time by chance, so a run that long is no accident, although no one gauging
+in it gave it away. The Water Survey's own rating table changed during
+those years (see `rating_table` in `?thompson`).
+
+What the pattern looks like suggests what has changed:
+
+- Departures on one side of the curve at every stage suggest the rating
+  has shifted, as here.
+- Departures that begin at some stage and grow above it suggest a change
+  of control, which may call for another segment.
+
+A new gauging is measured against more than the scatter of the fitted
+ones, because the curve is itself uncertain. The two are independent, so
+their variances add:
+
+$$
+\text{prediction variance} = (\text{standard error of the curve})^2 +
+(\text{scatter of a gauging})^2.
+$$
+
+The square root is the prediction standard deviation, which the prediction
+limits are built from, and which the `"scaled"` and `"percentile"`
+residuals of a new gauging use. `predict()` returns it with
+`pred_sd = TRUE`:
+
+```{r}
+predict(fit_early, new_stage = c(2, 8, 10), pred_sd = TRUE)
+```
+
+Relative to the fitted discharge, it is smallest among the gaugings and
+rises beyond the highest one, where the curve is least certain, so a new
+gauging up there has to depart further before it stands out. For a
+fit with no prediction limits (`rc_loess()`, or variances given with
+`var_spec()`), the `"scaled"` and `"percentile"` residuals of a new gauging
+are `NA`, and the `"percent"` residual still works.
+
 ## Two-segment curves: limits near the breakpoint
 
 For a two-segment curve, `predict()` offers two methods. The default,

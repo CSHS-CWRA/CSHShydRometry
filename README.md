@@ -28,7 +28,7 @@ remotes::install_github("CSHS-CWRA/CSHShydRometry")
 
 ## A first rating curve
 
-The package comes with 90 gaugings from the Thompson River (Water Survey
+The package comes with 93 gaugings from the Thompson River (Water Survey
 of Canada station 08LF051), with `stage` in meters and `discharge` in
 cubic meters per second. Rating curves are drawn with stage on the
 vertical axis:
@@ -50,7 +50,7 @@ of the scatter grow in proportion to the flow, with `variance = "prop"`:
 fit <- rc_powerlaw(discharge, stage, data = thompson, variance = "prop")
 coef(fit)
 #>         a         b         c 
-#> 52.366455  1.879967 -1.306469
+#> 52.465113  1.880142 -1.303677
 ```
 
 ## Confidence and prediction limits
@@ -64,9 +64,9 @@ predict(fit, new_stage = c(1, 3, 6), conflev = 0.95, predlev = 0.95)
 #> # A tibble: 3 × 6
 #>   stage   fit ci_lwr ci_upr pi_lwr pi_upr
 #>   <dbl> <dbl>  <dbl>  <dbl>  <dbl>  <dbl>
-#> 1     1  252.   249.   255.   231.   272.
-#> 2     3  815.   805.   825.   749.   881.
-#> 3     6 2202.  2175.  2229.  2023.  2380.
+#> 1     1  252.   249.   255.   232.   272.
+#> 2     3  816.   806.   826.   750.   882.
+#> 3     6 2205.  2178.  2232.  2027.  2383.
 ```
 
 Leave out `new_stage` to cover the range of the gaugings, which is handy
@@ -110,12 +110,12 @@ predict(fit, new_stage = 3, conflev = 0.95)
 #> # A tibble: 1 × 4
 #>   stage   fit ci_lwr ci_upr
 #>   <dbl> <dbl>  <dbl>  <dbl>
-#> 1     3  815.   805.   825.
+#> 1     3  816.   806.   826.
 predict(fit_poly, new_stage = 3, conflev = 0.95)
 #> # A tibble: 1 × 4
 #>   stage   fit ci_lwr ci_upr
 #>   <dbl> <dbl>  <dbl>  <dbl>
-#> 1     3  811.   802.   820.
+#> 1     3  812.   802.   821.
 ```
 
 ## Two-segment curves
@@ -159,7 +159,7 @@ the full reference and the vignettes:
 - `vignette("fitting")`: choosing gaugings, looking at their scatter,
   and every way the package fits a curve.
 - `vignette("uncertainty")`: confidence and prediction limits, what they
-  assume, and where they mislead.
+  assume, where they mislead, and checking new gaugings against a curve.
 - `vignette("screening")`: using the field-visit record to question
   gaugings before fitting.
 

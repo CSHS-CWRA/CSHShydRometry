@@ -61,29 +61,15 @@ thompson_full <- thompson_full[
 ]
 thompson_full <- thompson_full[order(thompson_full$datetime), ]
 
-# Not yet resolved: the first export recorded 635 m^3/s for this gauging,
-# and this one records 634. Keep 635 until the Water Survey confirms which.
-fix <- as.Date(thompson_full$datetime) == as.Date("2002-08-23") &
-  thompson_full$activity == "discharge"
-stopifnot(sum(fix) == 1, thompson_full$discharge[fix] == 634)
-thompson_full$discharge[fix] <- 635
-
-# Three visits have two discharge measurements; `thompson` keeps one per
-# visit, the main one. 2019-08-12: the 22:19 measurement is the "moving
-# boat confirmation" of the 21:04 one, per its remarks. 2013-05-29: the
-# 18:59 entry has no width, area or velocity; the 19:22 one is complete.
-# 2011-12-13: no remark says which is main; the 19:46 one was imported
-# from the measurement file and the 21:38 one entered by hand. The 2011
-# and 2013 choices are to be confirmed with the Water Survey.
-secondary <- as.POSIXct(
-  c("2011-12-13 21:38:30", "2013-05-29 18:59:37", "2019-08-12 22:19:00"),
-  tz = "UTC"
-)
-stopifnot(sum(thompson_full$datetime %in% secondary) == 3)
-
+# 2002-08-23: an earlier export recorded 635 m^3/s for this gauging, and
+# this one records 634. The Water Survey confirmed 634 (December 2026).
+#
+# Three days have two discharge measurements: 2011-12-13, 2013-05-29 and
+# 2019-08-12. The Water Survey confirmed that each is a measurement in its
+# own right (December 2026), made by a different method or boat, so
+# `thompson` keeps them all.
 gauging <- thompson_full$activity == "discharge" &
-  thompson_full$discharge > 0 &
-  !thompson_full$datetime %in% secondary
+  thompson_full$discharge > 0
 thompson <- tibble::tibble(
   date = as.Date(thompson_full$datetime[gauging]),
   stage = thompson_full$stage[gauging],
@@ -98,8 +84,8 @@ stopifnot(
   setequal(thompson_full$approval, c("final", "provisional")),
   !anyNA(thompson_full$datetime),
   !anyNA(thompson_full$stage),
-  nrow(thompson) == 90,
-  !anyDuplicated(thompson$date),
+  nrow(thompson) == 93,
+  thompson$discharge[thompson$date == as.Date("2002-08-23")] == 634,
   !anyNA(thompson$discharge)
 )
 
