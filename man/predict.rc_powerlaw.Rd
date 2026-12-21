@@ -10,15 +10,23 @@
   new_stage = NULL,
   conflev = NULL,
   predlev = NULL,
-  pred_sd = FALSE
+  pred_sd = FALSE,
+  method = c("delta", "boot")
 )
 }
 \arguments{
 \item{object}{An \code{rc_powerlaw} object.}
 
-\item{...}{Must be empty. Present so that every argument after it has to
-be named in full; a misspelt or unsupported argument is an error, not
-silently ignored.}
+\item{...}{For \code{method = "boot"}, its settings:
+\describe{
+\item{\code{B}}{The number of resamples that must fit successfully
+(default 1000).}
+\item{\code{seed}}{An optional random seed, for reproducible limits.}
+\item{\code{max_tries_factor}}{A cap on the attempts, \code{B * max_tries_factor} (default 3), so that the bootstrap ends even if
+many resamples fail.}
+}
+For \code{method = "delta"}, must be empty. Any other argument is an error,
+not silently ignored.}
 
 \item{new_stage}{Stages at which to predict discharge. If \code{NULL}, a grid of
 1000 equally spaced stages spanning the observed range is used.
@@ -40,6 +48,10 @@ units of discharge: for \code{\link[=rc_powerlaw_log]{rc_powerlaw_log()}}, which
 to be lognormal about the curve, it is the standard deviation of that
 lognormal distribution. It is \code{NA} where the fit has no prediction
 limits.}
+
+\item{method}{How the limits are computed: \code{"delta"} (the default), the
+fit's own analytic limits, or \code{"boot"}, a bootstrap. See "The
+bootstrap".}
 }
 \value{
 A tibble with the stages (\code{stage}), the predicted discharges
@@ -50,6 +62,32 @@ prediction standard deviation (\code{pred_sd}).
 \description{
 Predict method for rc_powerlaw objects
 }
+\section{The bootstrap}{
+
+\code{method = "boot"} resamples the gaugings with replacement, refits the
+curve to each resample with the arguments the fit was made with, and
+summarises the spread of the refitted curves. Under \code{\link[=var_spec]{var_spec()}} the
+variances are resampled along with the gaugings. A resample fails if
+its fit errors or its reweighting does not converge; failed resamples
+are redrawn, up to \code{B * max_tries_factor} attempts in all. The number of
+resamples that fitted is recorded in \code{attr(, "B_success")}.
+
+Confidence limits are the pointwise percentiles of the refitted curves,
+so they need no straight-line approximation of the curve and no
+assumption that the scatter is normal. Prediction limits, and \code{pred_sd},
+add the scatter of a new gauging, from the fit's variance scheme, to the
+spread of the refitted curves, and use the t distribution on the fit's
+residual degrees of freedom, on the scale the model is fitted on. They
+still assume normal scatter, and are \code{NA} where the delta method's are.
+
+The bootstrap costs a refit for each resample, and with few gaugings the
+resamples are a coarse picture of the sampling variation, so its limits
+are not automatically the better ones. Under \code{\link[=var_power]{var_power()}} each refit
+estimates the power again, which is slow. For \code{\link[=rc_loess]{rc_loess()}} with
+\code{extrapolate = FALSE}, a resample has no curve beyond its own gaugings,
+so limits near the ends of the gauged range rest on fewer resamples.
+}
+
 \section{What the limits assume}{
 
 The limits use the t distribution, so they assume the scatter of the

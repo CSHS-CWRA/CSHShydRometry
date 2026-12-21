@@ -341,13 +341,46 @@ fit with no prediction limits (`rc_loess()`, or variances given with
 `var_spec()`), the `"scaled"` and `"percentile"` residuals of a new gauging
 are `NA`, and the `"percent"` residual still works.
 
+## Bootstrap limits
+
+Every limit so far comes from the default, `method = "delta"`, which
+approximates the curve by a straight line in its parameters. `predict()`
+offers a second method for every kind of fit, `method = "boot"`, a
+bootstrap: it resamples the gaugings with replacement, refits the curve to
+each resample, and takes the confidence limits from the spread of the
+refitted curves. `B` is the number of resamples and `seed` makes the
+limits reproducible.
+
+```{r}
+at <- c(2, 8, 10)
+predict(fit_early, new_stage = at, conflev = 0.95)
+predict(
+  fit_early,
+  new_stage = at,
+  conflev = 0.95,
+  method = "boot",
+  B = 500,
+  seed = 1
+)
+```
+
+Here the two agree closely, as they should when there are plenty of
+gaugings and the variance scheme describes the scatter. They part where
+the delta method's assumptions fail: near the breakpoint of a two-segment
+curve, the subject of the next section, or when the variance scheme is
+wrong, because the bootstrap's confidence limits do not use it.
+
+Bootstrap prediction limits add the scatter of a gauging to the spread of
+the refitted curves, so they still assume normal scatter with the spread
+the variance scheme gives. The bootstrap costs a refit per resample, and
+with only a handful of gaugings the resamples are a coarse picture of the
+sampling variation, so its limits are not automatically the better ones.
+
 ## Two-segment curves: limits near the breakpoint
 
-For a two-segment curve, `predict()` offers two methods. The default,
-`method = "delta"`, approximates the curve by a straight line in its
-parameters. That works well away from the breakpoint, but the curve has a
-corner there, and the approximation jumps across it. `method = "boot"` refits
-the curve to resampled gaugings instead, which makes no such approximation.
+The bootstrap matters most for a two-segment curve. The delta method works
+well away from the breakpoint, but the curve has a corner there, and the
+approximation jumps across it. The bootstrap makes no such approximation.
 
 ```{r, eval = has_rbam}
 sauze <- tibble::tibble(

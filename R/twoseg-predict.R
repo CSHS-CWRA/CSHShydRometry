@@ -35,7 +35,8 @@
 #' are redrawn, up to `B * max_tries_factor` attempts in all.
 #'
 #' Confidence limits are the pointwise percentiles of the refitted curves.
-#' Prediction limits add the scatter of a new gauging to the spread of the
+#' Prediction limits add the scatter of a new gauging, from the fit's
+#' variance scheme and residual standard error, to the spread of the
 #' refitted curves, using the t distribution on the fit's residual degrees of
 #' freedom. Under [var_spec()] they are `NA`, as for the delta method. The
 #' number of resamples that fitted is recorded in `attr(, "B_success")`.
@@ -154,7 +155,7 @@ predict.rc_2seg_powerlaw <- function(
   limits_fun <- switch(
     method,
     delta = delta_limits_2seg,
-    boot = boot_limits_2seg
+    boot = boot_limits
   )
   limits_fun(
     object,

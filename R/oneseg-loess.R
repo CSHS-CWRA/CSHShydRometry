@@ -127,9 +127,10 @@ predict.rc_loess <- function(
   new_stage = NULL,
   conflev = NULL,
   predlev = NULL,
-  pred_sd = FALSE
+  pred_sd = FALSE,
+  method = c("delta", "boot")
 ) {
-  rlang::check_dots_empty()
+  method <- rlang::arg_match(method)
   checkmate::assert_flag(pred_sd)
   checkmate::assert_number(conflev, null.ok = TRUE, lower = 0, upper = 1)
   checkmate::assert_number(predlev, null.ok = TRUE, lower = 0, upper = 1)
@@ -145,11 +146,24 @@ predict.rc_loess <- function(
           new_stage = stage,
           conflev = conflev,
           predlev = predlev,
-          pred_sd = pred_sd
+          pred_sd = pred_sd,
+          method = method,
+          ...
         )
       }
     ))
   }
+  if (method == "boot") {
+    return(boot_limits(
+      object,
+      new_stage = new_stage,
+      conflev = conflev,
+      predlev = predlev,
+      pred_sd = pred_sd,
+      ...
+    ))
+  }
+  rlang::check_dots_empty()
   predlim <- !is.null(predlev)
   conflim <- !is.null(conflev)
   if (predlim) {

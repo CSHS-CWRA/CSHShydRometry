@@ -10,15 +10,23 @@
   new_stage = NULL,
   conflev = NULL,
   predlev = NULL,
-  pred_sd = FALSE
+  pred_sd = FALSE,
+  method = c("delta", "boot")
 )
 }
 \arguments{
 \item{object}{An rc_poly object.}
 
-\item{...}{Must be empty. Present so that every argument after it has to
-be named in full; a misspelt or unsupported argument is an error, not
-silently ignored.}
+\item{...}{For \code{method = "boot"}, its settings:
+\describe{
+\item{\code{B}}{The number of resamples that must fit successfully
+(default 1000).}
+\item{\code{seed}}{An optional random seed, for reproducible limits.}
+\item{\code{max_tries_factor}}{A cap on the attempts, \code{B * max_tries_factor} (default 3), so that the bootstrap ends even if
+many resamples fail.}
+}
+For \code{method = "delta"}, must be empty. Any other argument is an error,
+not silently ignored.}
 
 \item{new_stage}{Stages at which to predict discharge. If \code{NULL}, a grid of
 1000 equally spaced stages spanning the observed range is used.
@@ -40,6 +48,10 @@ units of discharge: for \code{\link[=rc_powerlaw_log]{rc_powerlaw_log()}}, which
 to be lognormal about the curve, it is the standard deviation of that
 lognormal distribution. It is \code{NA} where the fit has no prediction
 limits.}
+
+\item{method}{How the limits are computed: \code{"delta"} (the default), the
+fit's own analytic limits, or \code{"boot"}, a bootstrap. See "The
+bootstrap".}
 }
 \description{
 Predict method for rc_poly objects

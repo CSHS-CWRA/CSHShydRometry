@@ -193,13 +193,48 @@ rc_powerlaw <- function(
 #'   to be lognormal about the curve, it is the standard deviation of that
 #'   lognormal distribution. It is `NA` where the fit has no prediction
 #'   limits.
-#' @param ... Must be empty. Present so that every argument after it has to
-#'   be named in full; a misspelt or unsupported argument is an error, not
-#'   silently ignored.
+#' @param ... For `method = "boot"`, its settings:
+#'   \describe{
+#'     \item{`B`}{The number of resamples that must fit successfully
+#'       (default 1000).}
+#'     \item{`seed`}{An optional random seed, for reproducible limits.}
+#'     \item{`max_tries_factor`}{A cap on the attempts, `B *
+#'       max_tries_factor` (default 3), so that the bootstrap ends even if
+#'       many resamples fail.}
+#'   }
+#'   For `method = "delta"`, must be empty. Any other argument is an error,
+#'   not silently ignored.
+#' @param method How the limits are computed: `"delta"` (the default), the
+#'   fit's own analytic limits, or `"boot"`, a bootstrap. See "The
+#'   bootstrap".
 #' @param conflev The confidence level for the confidence limits; if NULL, no
 #'   confidence limits are returned.
 #' @param predlev The prediction level for the prediction limits; if NULL, no
 #'   prediction limits are returned.
+#' @section The bootstrap:
+#' `method = "boot"` resamples the gaugings with replacement, refits the
+#' curve to each resample with the arguments the fit was made with, and
+#' summarises the spread of the refitted curves. Under [var_spec()] the
+#' variances are resampled along with the gaugings. A resample fails if
+#' its fit errors or its reweighting does not converge; failed resamples
+#' are redrawn, up to `B * max_tries_factor` attempts in all. The number of
+#' resamples that fitted is recorded in `attr(, "B_success")`.
+#'
+#' Confidence limits are the pointwise percentiles of the refitted curves,
+#' so they need no straight-line approximation of the curve and no
+#' assumption that the scatter is normal. Prediction limits, and `pred_sd`,
+#' add the scatter of a new gauging, from the fit's variance scheme, to the
+#' spread of the refitted curves, and use the t distribution on the fit's
+#' residual degrees of freedom, on the scale the model is fitted on. They
+#' still assume normal scatter, and are `NA` where the delta method's are.
+#'
+#' The bootstrap costs a refit for each resample, and with few gaugings the
+#' resamples are a coarse picture of the sampling variation, so its limits
+#' are not automatically the better ones. Under [var_power()] each refit
+#' estimates the power again, which is slow. For [rc_loess()] with
+#' `extrapolate = FALSE`, a resample has no curve beyond its own gaugings,
+#' so limits near the ends of the gauged range rest on fewer resamples.
+#'
 #' @section What the limits assume:
 #' The limits use the t distribution, so they assume the scatter of the
 #' gaugings about the curve is normal (on the log scale, for
@@ -231,9 +266,10 @@ predict.rc_powerlaw <- function(
   new_stage = NULL,
   conflev = NULL,
   predlev = NULL,
-  pred_sd = FALSE
+  pred_sd = FALSE,
+  method = c("delta", "boot")
 ) {
-  rlang::check_dots_empty()
+  method <- rlang::arg_match(method)
   checkmate::assert_flag(pred_sd)
   checkmate::assert_number(conflev, null.ok = TRUE, lower = 0, upper = 1)
   checkmate::assert_number(predlev, null.ok = TRUE, lower = 0, upper = 1)
@@ -249,11 +285,24 @@ predict.rc_powerlaw <- function(
           new_stage = stage,
           conflev = conflev,
           predlev = predlev,
-          pred_sd = pred_sd
+          pred_sd = pred_sd,
+          method = method,
+          ...
         )
       }
     ))
   }
+  if (method == "boot") {
+    return(boot_limits(
+      object,
+      new_stage = new_stage,
+      conflev = conflev,
+      predlev = predlev,
+      pred_sd = pred_sd,
+      ...
+    ))
+  }
+  rlang::check_dots_empty()
   predlim <- !is.null(predlev)
   conflim <- !is.null(conflev)
   wts_code <- object$settings$variance$type

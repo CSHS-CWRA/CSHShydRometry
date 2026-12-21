@@ -23,6 +23,13 @@
   provisional gaugings, and its gauging on 2002-08-23 is now 634 m³/s, not
   635, as the Water Survey confirmed.
 
+* `predict()` has `method = "boot"` for every kind of fit, not only
+  two-segment curves: bootstrap confidence limits, prediction limits and
+  `pred_sd`, with `B` resamples and an optional `seed`. For two-segment
+  fits, bootstrap prediction limits now take the scatter of a gauging from
+  the residual standard error, as the delta method does, so they are
+  slightly wider than before.
+
 * New `rating_table()` makes a table of stage and discharge from a fitted
   curve, by default from the lowest gauged stage to 20% above the highest.
 

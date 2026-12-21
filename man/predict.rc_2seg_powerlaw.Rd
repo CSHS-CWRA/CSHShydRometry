@@ -105,7 +105,8 @@ under \code{\link[=var_prop]{var_prop()}}, if its reweighting does not converge;
 are redrawn, up to \code{B * max_tries_factor} attempts in all.
 
 Confidence limits are the pointwise percentiles of the refitted curves.
-Prediction limits add the scatter of a new gauging to the spread of the
+Prediction limits add the scatter of a new gauging, from the fit's
+variance scheme and residual standard error, to the spread of the
 refitted curves, using the t distribution on the fit's residual degrees of
 freedom. Under \code{\link[=var_spec]{var_spec()}} they are \code{NA}, as for the delta method. The
 number of resamples that fitted is recorded in \code{attr(, "B_success")}.

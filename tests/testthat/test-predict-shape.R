@@ -96,7 +96,11 @@ test_that("predict() rejects arguments it does not take", {
     rc_poly(discharge, stage, data = thompson),
     rc_loess(discharge, stage, data = thompson)
   )) {
-    expect_error(predict(fit, new_stage = 3, method = "boot"),
+    # a method there isn't, and bootstrap settings with the delta method
+    expect_error(predict(fit, new_stage = 3, method = "mcmc"))
+    expect_error(predict(fit, new_stage = 3, B = 50),
+                 class = "rlib_error_dots_nonempty")
+    expect_error(predict(fit, new_stage = 3, method = "boot", N = 50),
                  class = "rlib_error_dots_nonempty")
   }
   # the old name for new_stage, and a misspelt level

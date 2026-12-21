@@ -39,7 +39,7 @@ test_that("a misspelled argument is an error, not ignored", {
     "must be empty"
   )
   fit <- rc_2seg_powerlaw(Q, H, data = sauze(), kstart = 1)
-  expect_error(boot_limits_2seg(fit, new_stage = 2, N = 10), "must be empty")
+  expect_error(boot_limits(fit, new_stage = 2, N = 10), "must be empty")
 })
 
 test_that("kfixed holds the breakpoint at kstart", {
@@ -85,7 +85,7 @@ test_that("specified variances stay aligned when gaugings are dropped", {
   expect_equal(fit$settings$variance$values, w[-5])
   # and the bootstrap, which resamples them, still runs
   b <- suppressWarnings(
-    boot_limits_2seg(fit, new_stage = 2, conflev = 0.9, B = 5, seed = 1)
+    boot_limits(fit, new_stage = 2, conflev = 0.9, B = 5, seed = 1)
   )
   expect_equal(nrow(b), 1L)
 })
@@ -106,7 +106,7 @@ test_that("boot prediction limits under each weighting", {
   for (wc in c("none", "prop", "spec")) {
     fit <- sauze_fit("replace", wc)
     p <- suppressWarnings(
-      boot_limits_2seg(fit, new_stage = c(1, 3), conflev = 0.9, predlev = 0.9,
+      boot_limits(fit, new_stage = c(1, 3), conflev = 0.9, predlev = 0.9,
                        B = 10, seed = 1)
     )
     expect_named(p, c("stage", "fit", "ci_lwr", "ci_upr", "pi_lwr", "pi_upr"))
@@ -122,7 +122,7 @@ test_that("boot prediction limits under each weighting", {
 test_that("boot refuses spec weights it cannot resample", {
   fit <- sauze_fit("replace", "spec")
   fit$settings$variance$values <- NULL
-  expect_error(boot_limits_2seg(fit, new_stage = 2, B = 5), "variances given")
+  expect_error(boot_limits(fit, new_stage = 2, B = 5), "variances given")
 })
 
 test_that("boot warns when too few resamples converge", {
@@ -130,7 +130,7 @@ test_that("boot warns when too few resamples converge", {
   # corrupt the arguments so that every refit fails
   fit$settings$kstart <- -100
   expect_warning(
-    p <- boot_limits_2seg(fit, new_stage = 2, conflev = 0.9, B = 3,
+    p <- boot_limits(fit, new_stage = 2, conflev = 0.9, B = 3,
                           max_tries_factor = 1),
     "only 0 of 3"
   )

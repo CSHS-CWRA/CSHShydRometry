@@ -80,7 +80,7 @@ test_that("both methods agree on the fitted curve", {
   hp <- c(0.5, 1, 2, 4)
   d <- delta_limits_2seg(fit, new_stage = hp)
   b <- suppressWarnings(
-    boot_limits_2seg(fit, new_stage = hp, B = 25, seed = 1)
+    boot_limits(fit, new_stage = hp, B = 25, seed = 1)
   )
   expect_equal(d$fit, b$fit)
 })

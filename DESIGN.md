@@ -104,11 +104,13 @@ and users never handle weights. The interface is marked experimental.
 - In `predict()`, the stages to predict at are `new_stage`, distinct from the
   `stage` the curve was fitted to.
 - `predict()` methods check that `...` is empty too, rather than passing it
-  on. A single-segment fit has no `method`, so `predict(fit, method =
-  "boot")` is an error rather than delta-method limits that look like
-  bootstrap ones. `method` arrives with a single-segment bootstrap. The
-  two-segment `predict()` passes `...` on to its limits function, for `B`
-  and `seed`, and that function checks it.
+  on, except with `method = "boot"`, where `...` goes to the bootstrap, for
+  `B` and `seed`, and the bootstrap checks it.
+- Every fit has `method = "boot"`, from one function, `boot_limits()`: it
+  refits with the function named by the fit's class and the arguments in
+  `settings`. The scatter of a new gauging comes from the fit's variance
+  scheme and residual standard error, as for the delta method, so the two
+  methods' prediction limits differ only in the curve's uncertainty.
 - The variances given to `var_spec()` are *not*: they are an ordinary vector,
   evaluated where `var_spec()` is called. A variance scheme is an object in
   its own right, which can be made in one place and used in another, so an

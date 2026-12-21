@@ -145,7 +145,7 @@ test_that("every table the package returns is a tibble", {
   two <- fits$rc_2seg_powerlaw
   expect_s3_class(two$kstart_search, "tbl_df")
   expect_s3_class(
-    suppressWarnings(boot_limits_2seg(two, new_stage = 3, conflev = 0.9, B = 5,
+    suppressWarnings(boot_limits(two, new_stage = 3, conflev = 0.9, B = 5,
                                       seed = 1)),
     "tbl_df"
   )
@@ -176,7 +176,7 @@ test_that("no code relies on partial matching", {
       )
       coef(fit)
     }
-    boot_limits_2seg(fits$rc_2seg_powerlaw, new_stage = 2, conflev = 0.9,
+    boot_limits(fits$rc_2seg_powerlaw, new_stage = 2, conflev = 0.9,
                      predlev = 0.9, B = 3, seed = 1)
   })
 })
