@@ -22,17 +22,37 @@
 #'     power estimated under [var_power()] (`fit$variance$exponent`).}
 #' }
 #'
-#' Use [fitted()], [residuals()], [coef()] and [predict()] rather than
-#' reaching into the fit for those quantities.
+#' Use [fitted()], [residuals()], [coef()] and
+#' [predict()][predict.rating_curve] rather than reaching into the fit for
+#' those quantities.
 #'
-#' Fits also carry elements that depend on how they are computed, and that
-#' may change as the methods for modelling the scatter develop: `model`, the
-#' underlying model object, such as from [stats::nls()]; `rse`, the residual
-#' standard error (on the log scale for the log-scale fits); and, for
-#' constructors with a `variance` argument, `weights_used`, the weights the
-#' final model was fitted with, and `irls` (for iteratively reweighted least
-#' squares): `NULL`, or under [var_prop()], which refits in rounds, a list
-#' giving the number of rounds (`iterations`) and whether they `converged`.
+#' @section Internal elements:
+#' Fits also carry the elements below. They are internal: what they hold
+#' depends on the function that made the fit and on the software it uses
+#' underneath, and they may change in a later version without notice, in
+#' particular as the ways of modelling the scatter develop. Look at them
+#' freely, but do not write code that relies on them.
+#'
+#' \describe{
+#'   \item{`model`}{The underlying model object. Its class differs from fit
+#'     to fit: [stats::nls()] for most power laws, [stats::lm()] for
+#'     [rc_poly()] and for [rc_powerlaw_log()] with `offset` given,
+#'     [nlme::gnls()] under [var_power()], and [stats::loess()] for
+#'     [rc_loess()].}
+#'   \item{`rse`}{The residual standard error: the estimated scatter of the
+#'     gaugings about the curve, on the scale the variance scheme sets. It
+#'     is in the units of discharge under [var_none()], a fraction of the
+#'     discharge under [var_prop()], and on the log scale for
+#'     [rc_powerlaw_log()]. Under [var_spec()] it is a scale factor for the
+#'     variances given, 1 when the gaugings scatter exactly as they say.}
+#'   \item{`weights_used`}{For constructors with a `variance` argument, the
+#'     weights the final model was fitted with.}
+#'   \item{`irls`}{For constructors with a `variance` argument: `NULL`, or
+#'     under [var_prop()], which refits in rounds (iteratively reweighted
+#'     least squares), a list giving the number of rounds (`iterations`)
+#'     and whether they `converged`.}
+#' }
+#'
 #' Some constructors carry further elements, documented on their own help
 #' pages.
 #'

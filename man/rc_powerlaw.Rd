@@ -67,3 +67,7 @@ predict(fit_prop, new_stage = c(1, 3, 6), conflev = 0.95)
 # the offset known, say from a survey of the control
 rc_powerlaw(discharge, stage, data = thompson, variance = "prop", offset = -1.3)
 }
+\seealso{
+\link[=predict.rating_curve]{predict()} for discharge at given stages,
+with confidence and prediction limits.
+}

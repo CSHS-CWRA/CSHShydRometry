@@ -144,3 +144,7 @@ Wedderburn, R. W. M. (1974). Quasi-likelihood functions,
 generalized linear models, and the Gauss-Newton method. \emph{Biometrika},
 61(3), 439-447. \doi{10.1093/biomet/61.3.439}
 }
+\seealso{
+\link[=predict.rating_curve]{predict()} for discharge at given stages,
+with confidence and prediction limits.
+}

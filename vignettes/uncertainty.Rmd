@@ -128,7 +128,7 @@ estimate is not exactly normal. That affects confidence limits most, and
 prediction limits less. With plenty of gaugings the estimate is close to
 normal, and the delta method, which the limits use, works well. In
 practice, a 95% interval from most fits covers the truth roughly, not
-exactly, 95% of the time; see `?predict.rc_powerlaw`.
+exactly, 95% of the time; see `?predict.rating_curve`.
 
 ## Fits on the log scale
 

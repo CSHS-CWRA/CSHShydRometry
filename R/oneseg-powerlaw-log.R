@@ -55,6 +55,8 @@
 #'   back-transformed coefficient `a` estimates the geometric mean discharge;
 #'   `a_corrected` holds two bias-corrected versions for the arithmetic mean:
 #'   `nbc`, assuming lognormal errors, and `dbc`, Duan's smearing estimate.
+#' @seealso [predict()][predict.rating_curve] for discharge at given stages,
+#'   with confidence and prediction limits.
 #' @examples
 #' fit <- rc_powerlaw_log(discharge, stage, data = thompson)
 #' coef(fit)
@@ -152,11 +154,7 @@ rc_powerlaw_log <- function(
 }
 
 
-#' Predict method for rc_powerlaw_log objects
-#'
-#' @inheritParams predict.rc_powerlaw
-#' @inheritSection predict.rc_powerlaw What the limits assume
-#' @param object An `rc_powerlaw_log` object.
+#' @rdname predict.rating_curve
 #' @export
 predict.rc_powerlaw_log <- function(
   object,

@@ -36,3 +36,7 @@ Fit polynomial rating curve
 fit <- rc_poly(discharge, stage, data = thompson, degree = 2)
 predict(fit, new_stage = c(1, 3, 6), conflev = 0.95)
 }
+\seealso{
+\link[=predict.rating_curve]{predict()} for discharge at given stages,
+with confidence and prediction limits.
+}

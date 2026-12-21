@@ -31,6 +31,8 @@
 #'   fixed.
 #' @param control Settings for [stats::nls()], as from [stats::nls.control()].
 #' @return An `rc_powerlaw` object; see [rating_curve] for its contents.
+#' @seealso [predict()][predict.rating_curve] for discharge at given stages,
+#'   with confidence and prediction limits.
 #' @examples
 #' fit <- rc_powerlaw(discharge, stage, data = thompson)
 #' predict(fit, new_stage = c(1, 3, 6), conflev = 0.95)
@@ -177,22 +179,93 @@ rc_powerlaw <- function(
 }
 
 
-#' Predict method for rc_powerlaw objects
+#' Predict discharge from a rating curve
 #'
-#' @param object An `rc_powerlaw` object.
-#' @param new_stage Stages at which to predict discharge. If `NULL`, a grid of
-#'   1000 equally spaced stages spanning the observed range is used.
-#'   A stage that is `NA` gives a row of `NA`s, so there is a row for each
-#'   stage given.
-#' @param pred_sd If `TRUE`, add the prediction standard deviation as a
-#'   column, `pred_sd`: the standard deviation of a new gauging about the
-#'   fitted curve at each stage, which the prediction limits are built from.
-#'   It combines the uncertainty of the curve with the scatter of a gauging,
-#'   so it is not the standard error of the fitted curve. It is in the
-#'   units of discharge: for [rc_powerlaw_log()], which takes a new gauging
-#'   to be lognormal about the curve, it is the standard deviation of that
-#'   lognormal distribution. It is `NA` where the fit has no prediction
-#'   limits.
+#' Evaluates a fitted rating curve at the stages given and, optionally,
+#' adds confidence limits, prediction limits and the prediction standard
+#' deviation. It works the same way for every kind of fit: call
+#' `predict(fit, ...)`, and R picks the method for the fit's class.
+#'
+#' @section Choosing a method:
+#' The default, `"delta"`, gives the fit's own analytic limits. For the
+#' power laws it approximates the curve by a straight line in its
+#' parameters about the estimates. It is fast, and good with plenty of
+#' gaugings.
+#'
+#' For a two-segment curve the delta method **is not reliable near the
+#' breakpoint**. The curve has a corner at `stage = k`, so the
+#' approximation switches form there and the limits jump: on one fitted
+#' curve the band widened from 29 to 242 m^3 s^-1 across the breakpoint. In
+#' a simulation study a nominal 95% delta interval covered the true curve
+#' only about two-thirds of the time just above the breakpoint, against
+#' roughly 97% for `"boot"`. Away from the breakpoint it behaves normally.
+#' So use `"delta"` for a quick look or where the breakpoint is not of
+#' interest, and `"boot"` where the limits there matter.
+#'
+#' (A third approach, drawing parameter vectors from their asymptotic
+#' normal distribution and pushing each draw through the model, was tried
+#' for two-segment curves and dropped. When a segment is poorly identified,
+#' as the lower segment at Sauze is, the draws too often land on impossible
+#' curves, and the limits are meaningless.)
+#'
+#' @section The bootstrap:
+#' `method = "boot"` resamples the gaugings with replacement, refits the
+#' curve to each resample with the arguments the fit was made with, and
+#' summarises the spread of the refitted curves. For a two-segment curve
+#' each refit repeats the search over starting breakpoints. Under
+#' [var_spec()] the variances are resampled along with the gaugings. A
+#' resample fails if its fit errors or its reweighting does not converge;
+#' failed resamples are redrawn, up to `B * max_tries_factor` attempts in
+#' all. The number of resamples that fitted is recorded in
+#' `attr(, "B_success")`.
+#'
+#' Confidence limits are the pointwise percentiles of the refitted curves,
+#' so they need no straight-line approximation of the curve and no
+#' assumption that the scatter is normal. Prediction limits, and `pred_sd`,
+#' add the scatter of a new gauging, from the fit's variance scheme and
+#' residual standard error, to the spread of the refitted curves, and use
+#' the t distribution on the fit's residual degrees of freedom, on the
+#' scale the model is fitted on. They still assume normal scatter, and are
+#' `NA` where the delta method's are.
+#'
+#' The bootstrap costs a refit for each resample, and with few gaugings the
+#' resamples are a coarse picture of the sampling variation, so its limits
+#' are not automatically the better ones. Under [var_power()] each refit
+#' estimates the power again, which is slow. For [rc_loess()] with
+#' `extrapolate = FALSE`, a resample has no curve beyond its own gaugings,
+#' so limits near the ends of the gauged range rest on fewer resamples.
+#'
+#' @section What the limits assume:
+#' Prediction limits, from either method, use the t distribution, so they
+#' assume the scatter of the gaugings about the curve is normal (on the log
+#' scale, for [rc_powerlaw_log()]), with the spread the variance scheme
+#' describes. If the scatter is skewed or has heavy tails, they can miss,
+#' especially at high levels such as 0.99. Check the residuals before
+#' relying on them. Delta-method confidence limits depend on this only
+#' mildly, because estimates average over many gaugings; bootstrap
+#' confidence limits do not depend on it.
+#'
+#' Even when the scatter is normal, most delta-method limits are
+#' approximations: a 95% interval covers the truth roughly, not exactly,
+#' 95% of the time. That is because the curve is nonlinear in its
+#' parameters and is approximated by a straight line about the estimates,
+#' because the weights are themselves estimated from the fit (under
+#' [var_prop()] and [var_power()]), or, for [rc_loess()], because of the
+#' smoother's approximations. The approximation is good with plenty of
+#' gaugings, and poorer with few, beyond the range of the gaugings, or
+#' near the breakpoint of a two-segment curve. The limits are exact only
+#' for fits that are linear in their parameters with weights fixed in
+#' advance: [rc_poly()] with [var_none()] or [var_spec()], and
+#' [rc_powerlaw_log()] with `offset` given.
+#'
+#' @section Where there are no prediction limits:
+#' Two kinds of fit say nothing about how a new gauging scatters, so their
+#' prediction limits and `pred_sd` are `NA`, with a note: fits with
+#' [var_spec()], whose variances belong to the fitted gaugings, and
+#' [rc_loess()], for which prediction limits are not implemented.
+#'
+#' @param object A fit from [rc_powerlaw()], [rc_powerlaw_log()],
+#'   [rc_poly()], [rc_loess()] or [rc_2seg_powerlaw()].
 #' @param ... For `method = "boot"`, its settings:
 #'   \describe{
 #'     \item{`B`}{The number of resamples that must fit successfully
@@ -204,61 +277,87 @@ rc_powerlaw <- function(
 #'   }
 #'   For `method = "delta"`, must be empty. Any other argument is an error,
 #'   not silently ignored.
+#' @param new_stage Stages at which to predict discharge. If `NULL`, a grid
+#'   of 1000 equally spaced stages spanning the gauged range is used. A
+#'   stage that is `NA` gives a row of `NA`s, so there is a row for each
+#'   stage given.
+#' @param conflev The level of the confidence limits, which are for the
+#'   curve; if `NULL`, none are returned.
+#' @param predlev The level of the prediction limits, which are for a new
+#'   gauging; if `NULL`, none are returned.
+#' @param pred_sd If `TRUE`, add the prediction standard deviation as a
+#'   column, `pred_sd`: the standard deviation of a new gauging about the
+#'   fitted curve at each stage, which the prediction limits are built from.
+#'   It combines the uncertainty of the curve with the scatter of a gauging,
+#'   so it is not the standard error of the fitted curve. It is in the
+#'   units of discharge: for [rc_powerlaw_log()], which takes a new gauging
+#'   to be lognormal about the curve, it is the standard deviation of that
+#'   lognormal distribution. With `method = "boot"`, the curve's part is
+#'   the spread of the refitted curves.
 #' @param method How the limits are computed: `"delta"` (the default), the
-#'   fit's own analytic limits, or `"boot"`, a bootstrap. See "The
-#'   bootstrap".
-#' @param conflev The confidence level for the confidence limits; if NULL, no
-#'   confidence limits are returned.
-#' @param predlev The prediction level for the prediction limits; if NULL, no
-#'   prediction limits are returned.
-#' @section The bootstrap:
-#' `method = "boot"` resamples the gaugings with replacement, refits the
-#' curve to each resample with the arguments the fit was made with, and
-#' summarises the spread of the refitted curves. Under [var_spec()] the
-#' variances are resampled along with the gaugings. A resample fails if
-#' its fit errors or its reweighting does not converge; failed resamples
-#' are redrawn, up to `B * max_tries_factor` attempts in all. The number of
-#' resamples that fitted is recorded in `attr(, "B_success")`.
-#'
-#' Confidence limits are the pointwise percentiles of the refitted curves,
-#' so they need no straight-line approximation of the curve and no
-#' assumption that the scatter is normal. Prediction limits, and `pred_sd`,
-#' add the scatter of a new gauging, from the fit's variance scheme, to the
-#' spread of the refitted curves, and use the t distribution on the fit's
-#' residual degrees of freedom, on the scale the model is fitted on. They
-#' still assume normal scatter, and are `NA` where the delta method's are.
-#'
-#' The bootstrap costs a refit for each resample, and with few gaugings the
-#' resamples are a coarse picture of the sampling variation, so its limits
-#' are not automatically the better ones. Under [var_power()] each refit
-#' estimates the power again, which is slow. For [rc_loess()] with
-#' `extrapolate = FALSE`, a resample has no curve beyond its own gaugings,
-#' so limits near the ends of the gauged range rest on fewer resamples.
-#'
-#' @section What the limits assume:
-#' The limits use the t distribution, so they assume the scatter of the
-#' gaugings about the curve is normal (on the log scale, for
-#' [rc_powerlaw_log()]), with the spread the weighting scheme describes.
-#' Confidence limits depend on this only mildly, because estimates average
-#' over many gaugings. Prediction limits depend on it directly: if the
-#' scatter is skewed or has heavy tails, they can miss, especially at high
-#' levels such as 0.99. Check the residuals before relying on them.
-#'
-#' Even when the scatter is normal, most limits are approximations: a 95%
-#' interval covers the truth roughly, not exactly, 95% of the time. That is
-#' because the curve is nonlinear in its parameters and is approximated by
-#' a straight line about the estimates (the delta method), because the
-#' weights are themselves estimated from the fit (under [var_prop()] and
-#' [var_power()]), or, for [rc_loess()], because of the smoother's
-#' approximations. The approximation is good with plenty of gaugings, and
-#' poorer with few, or beyond the range of the gaugings. The limits are
-#' exact only for fits that are linear in their parameters with weights
-#' fixed in advance: [rc_poly()] with [var_none()] or [var_spec()], and
-#' [rc_powerlaw_log()] with `offset` given.
+#'   fit's own analytic limits, or `"boot"`, a bootstrap. See "Choosing a
+#'   method" and "The bootstrap".
 #' @return A tibble with the stages (`stage`), the predicted discharges
 #'   (`fit`) and, if requested, the lower and upper confidence limits
 #'   (`ci_lwr`, `ci_upr`), prediction limits (`pi_lwr`, `pi_upr`) and
-#'   prediction standard deviation (`pred_sd`).
+#'   prediction standard deviation (`pred_sd`). Which columns are present
+#'   depends only on what was asked for, never on the kind of fit, the
+#'   variance scheme or the method, so results from different fits stack.
+#'   A quantity that cannot be computed is `NA`.
+#' @seealso [rating_table()] for a table of stage and discharge, and
+#'   [plot.rating_curve()] to draw the curve with its limits.
+#' @examples
+#' fit <- rc_powerlaw(discharge, stage, data = thompson, variance = "prop")
+#'
+#' # the curve alone
+#' predict(fit, new_stage = c(1, 3, 6))
+#'
+#' # with 95% confidence and prediction limits
+#' predict(fit, new_stage = c(1, 3, 6), conflev = 0.95, predlev = 0.95)
+#'
+#' # the prediction standard deviation
+#' predict(fit, new_stage = c(1, 3, 6), pred_sd = TRUE)
+#'
+#' # bootstrap limits; B is small here to keep the example quick
+#' predict(
+#'   fit,
+#'   new_stage = c(1, 3, 6),
+#'   conflev = 0.95,
+#'   method = "boot",
+#'   B = 50,
+#'   seed = 1
+#' )
+#'
+#' # the same call works for every kind of fit
+#' fit_log <- rc_powerlaw_log(discharge, stage, data = thompson)
+#' predict(fit_log, new_stage = c(1, 3, 6), conflev = 0.95)
+#'
+#' fit_poly <- rc_poly(discharge, stage, data = thompson, degree = 3)
+#' predict(fit_poly, new_stage = c(1, 3, 6), conflev = 0.95)
+#'
+#' # loess has confidence limits only
+#' fit_loess <- rc_loess(discharge, stage, data = thompson)
+#' predict(fit_loess, new_stage = c(1, 3, 6), conflev = 0.95)
+#'
+#' # the columns never depend on the fit, so results stack
+#' rbind(
+#'   predict(fit, new_stage = 3, conflev = 0.95),
+#'   predict(fit_loess, new_stage = 3, conflev = 0.95)
+#' )
+#'
+#' # A two-segment curve: compare the two methods either side of the
+#' # breakpoint, at about 1.85 m. The delta band jumps there, and the
+#' # bootstrap band does not.
+#' if (requireNamespace("RBaM", quietly = TRUE)) {
+#'   sauze <- RBaM::SauzeGaugings
+#'   fit2 <- rc_2seg_powerlaw(Q, H, data = sauze, kstart = 1)
+#'   hp <- c(1, 1.5, 2, 4)
+#'   predict(fit2, new_stage = hp, conflev = 0.95)
+#'   predict(fit2, new_stage = hp, conflev = 0.95, method = "boot", B = 50)
+#' }
+#' @name predict.rating_curve
+#' @aliases predict.rating_curve
+#' @rdname predict.rating_curve
 #' @export
 predict.rc_powerlaw <- function(
   object,

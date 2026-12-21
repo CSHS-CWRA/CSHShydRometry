@@ -22,6 +22,8 @@
 #'   the loess curve is refitted in rounds, like the parametric fits.
 #' @return An `rc_loess` object; see [rating_curve] for its contents. A loess
 #'   curve has no parameters, so `curve_parameters` is an empty list.
+#' @seealso [predict()][predict.rating_curve] for discharge at given stages,
+#'   with confidence and prediction limits.
 #' @examples
 #' fit <- rc_loess(discharge, stage, data = thompson)
 #' predict(fit, new_stage = c(1, 3, 6), conflev = 0.95)
@@ -115,11 +117,7 @@ rc_loess <- function(
 }
 
 
-#' Predict method for rc_loess objects
-#'
-#' @inheritParams predict.rc_powerlaw
-#' @inheritSection predict.rc_powerlaw What the limits assume
-#' @param object An rc_loess object.
+#' @rdname predict.rating_curve
 #' @export
 predict.rc_loess <- function(
   object,

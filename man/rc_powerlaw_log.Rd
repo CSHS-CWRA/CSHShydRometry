@@ -100,3 +100,7 @@ fixed <- rc_powerlaw_log(
 )
 predict(fixed, new_stage = c(1, 3, 6), conflev = 0.95)
 }
+\seealso{
+\link[=predict.rating_curve]{predict()} for discharge at given stages,
+with confidence and prediction limits.
+}

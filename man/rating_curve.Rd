@@ -25,17 +25,39 @@ variance scheme, with any estimated parameter filled in, such as the
 power estimated under \code{\link[=var_power]{var_power()}} (\code{fit$variance$exponent}).}
 }
 
-Use \code{\link[=fitted]{fitted()}}, \code{\link[=residuals]{residuals()}}, \code{\link[=coef]{coef()}} and \code{\link[=predict]{predict()}} rather than
-reaching into the fit for those quantities.
+Use \code{\link[=fitted]{fitted()}}, \code{\link[=residuals]{residuals()}}, \code{\link[=coef]{coef()}} and
+\link[=predict.rating_curve]{predict()} rather than reaching into the fit for
+those quantities.
+}
+\section{Internal elements}{
 
-Fits also carry elements that depend on how they are computed, and that
-may change as the methods for modelling the scatter develop: \code{model}, the
-underlying model object, such as from \code{\link[stats:nls]{stats::nls()}}; \code{rse}, the residual
-standard error (on the log scale for the log-scale fits); and, for
-constructors with a \code{variance} argument, \code{weights_used}, the weights the
-final model was fitted with, and \code{irls} (for iteratively reweighted least
-squares): \code{NULL}, or under \code{\link[=var_prop]{var_prop()}}, which refits in rounds, a list
-giving the number of rounds (\code{iterations}) and whether they \code{converged}.
+Fits also carry the elements below. They are internal: what they hold
+depends on the function that made the fit and on the software it uses
+underneath, and they may change in a later version without notice, in
+particular as the ways of modelling the scatter develop. Look at them
+freely, but do not write code that relies on them.
+
+\describe{
+\item{\code{model}}{The underlying model object. Its class differs from fit
+to fit: \code{\link[stats:nls]{stats::nls()}} for most power laws, \code{\link[stats:lm]{stats::lm()}} for
+\code{\link[=rc_poly]{rc_poly()}} and for \code{\link[=rc_powerlaw_log]{rc_powerlaw_log()}} with \code{offset} given,
+\code{\link[nlme:gnls]{nlme::gnls()}} under \code{\link[=var_power]{var_power()}}, and \code{\link[stats:loess]{stats::loess()}} for
+\code{\link[=rc_loess]{rc_loess()}}.}
+\item{\code{rse}}{The residual standard error: the estimated scatter of the
+gaugings about the curve, on the scale the variance scheme sets. It
+is in the units of discharge under \code{\link[=var_none]{var_none()}}, a fraction of the
+discharge under \code{\link[=var_prop]{var_prop()}}, and on the log scale for
+\code{\link[=rc_powerlaw_log]{rc_powerlaw_log()}}. Under \code{\link[=var_spec]{var_spec()}} it is a scale factor for the
+variances given, 1 when the gaugings scatter exactly as they say.}
+\item{\code{weights_used}}{For constructors with a \code{variance} argument, the
+weights the final model was fitted with.}
+\item{\code{irls}}{For constructors with a \code{variance} argument: \code{NULL}, or
+under \code{\link[=var_prop]{var_prop()}}, which refits in rounds (iteratively reweighted
+least squares), a list giving the number of rounds (\code{iterations})
+and whether they \code{converged}.}
+}
+
 Some constructors carry further elements, documented on their own help
 pages.
 }
+

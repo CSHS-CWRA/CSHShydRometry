@@ -16,6 +16,8 @@
 #'   `"prop"`), or `var_spec()` with the variances. See [variance].
 #' @return An `rc_poly` object; see [rating_curve] for its contents. The
 #'   coefficients are named `b0`, `b1`, ... by power of `stage`.
+#' @seealso [predict()][predict.rating_curve] for discharge at given stages,
+#'   with confidence and prediction limits.
 #' @examples
 #' fit <- rc_poly(discharge, stage, data = thompson, degree = 2)
 #' predict(fit, new_stage = c(1, 3, 6), conflev = 0.95)
@@ -133,11 +135,7 @@ rc_poly <- function(
 }
 
 
-#' Predict method for rc_poly objects
-#'
-#' @inheritParams predict.rc_powerlaw
-#' @inheritSection predict.rc_powerlaw What the limits assume
-#' @param object An rc_poly object.
+#' @rdname predict.rating_curve
 #' @export
 predict.rc_poly <- function(
   object,
