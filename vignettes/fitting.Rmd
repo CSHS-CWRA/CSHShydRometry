@@ -153,7 +153,7 @@ coef(fit)
 
 To improve the least squares estimation, the `variance` argument lets you
 specify how you think the scatter changes with the flow. By default it is
-the same at every flow (`var_none()`). With `var_prop()` its standard
+the same at every flow (`var_const()`). With `var_prop()` its standard
 deviation is assumed proportional to the flow, which suits the Thompson
 gaugings better. Either way, the fit weights each gauging by the reciprocal
 of its variance.
@@ -311,7 +311,7 @@ beyond it; `vignette("uncertainty")` takes that up.
 ## A curve in two segments
 
 Where the control changes, for example when the water rises out of the
-channel onto a floodplain, one power law is not enough. `rc_2seg_powerlaw()`
+channel onto a floodplain, one power law is not enough. `rc_powerlaw_2seg()`
 fits two power laws that meet at a breakpoint stage, $k$.
 
 The Ardèche at Sauze, from the RBaM package, has such a change. RBaM calls
@@ -352,12 +352,12 @@ Q = a_1 (k - c_1)^{b_1} + a_2 (h - k)^{b_2}.
 $$
 
 ```{r, eval = has_rbam}
-fit_repl <- rc_2seg_powerlaw(
+fit_repl <- rc_powerlaw_2seg(
   discharge, stage,
   data = sauze,
   variance = var_spec(sauze$uncertainty_sd^2)
 )
-fit_add <- rc_2seg_powerlaw(
+fit_add <- rc_powerlaw_2seg(
   discharge, stage,
   data = sauze,
   combine = "add",

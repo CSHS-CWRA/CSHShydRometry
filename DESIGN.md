@@ -9,11 +9,13 @@ one, and say in NEWS.md what changed for users.
 ## Variance schemes
 
 **Decision.** How the scatter of the gaugings is modelled is chosen by a
-single `variance` argument taking a variance scheme: `var_none()`,
+single `variance` argument taking a variance scheme: `var_const()`,
 `var_prop()`, `var_power()` or `var_spec()`. The schemes describe
 *variances*; the fits weight each gauging by the reciprocal of its variance,
 and users never handle weights. The interface is marked experimental.
 
+- `var_const()` is the same variance at every flow: ordinary least squares.
+  It was earlier `var_none()`, which read as "no variance".
 - `var_prop()` is a standard deviation proportional to the fitted flow. It is a *known*
   variance function: nothing about the scatter is estimated beyond its
   scale. Every fitting function supports it, by reweighting in rounds (fit,
@@ -76,8 +78,11 @@ and users never handle weights. The interface is marked experimental.
 - Fitting functions are named for the model, not the fitting algorithm:
   `rc_powerlaw()`, not `rc_nls()`. A `_log` suffix marks a fit on the log-log
   scale.
-- Multi-segment curves put the number of segments first: `rc_2seg_powerlaw()`,
-  leaving room for `rc_2seg_*()` and `rc_pseg_*()`.
+- Multi-segment curves put the number of segments after the model:
+  `rc_powerlaw_2seg()`, leaving room for `rc_powerlaw_pseg()`. The
+  single-segment fit stays `rc_powerlaw()`. This was earlier
+  `rc_2seg_powerlaw()`; with the model first, every power law sorts
+  together, and a suffix such as `_log` still comes last.
 - Arguments and columns are named in full (`discharge`, `stage`), not with
   extreme abbreviations (`q`, `h`).
 - In formulas, a power law is `Q = a (h - c)^b`, and the parameters are
@@ -179,7 +184,7 @@ built in.
 
 **Decision.**
 
-- `rc_2seg_powerlaw()` tries several starting breakpoints and keeps the most
+- `rc_powerlaw_2seg()` tries several starting breakpoints and keeps the most
   likely fit, because the fit is sensitive to where it starts.
 - `predict()` offers `method = "delta"` (the default, fast, unreliable near
   the breakpoint) and `method = "boot"`.

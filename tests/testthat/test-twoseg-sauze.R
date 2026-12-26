@@ -6,20 +6,20 @@
 # combination and carries a reported uncertainty for every gauging, so it is
 # what the two-segment code is exercised against where RBaM is installed.
 
-sauze_fit <- function(combine = "replace", variance = "none") {
+sauze_fit <- function(combine = "replace", variance = "const") {
   d <- RBaM::SauzeGaugings
   if (identical(variance, "spec")) {
     variance <- var_spec(d$uQ^2)
   }
-  rc_2seg_powerlaw(Q, H, data = d, combine = combine, variance = variance, kstart = 1)
+  rc_powerlaw_2seg(Q, H, data = d, combine = combine, variance = variance, kstart = 1)
 }
 
 test_that("both ways of combining the segments fit under every weighting", {
   skip_if_not_installed("RBaM")
   for (cfg in c("replace", "add")) {
-    for (wc in c("none", "prop", "spec")) {
+    for (wc in c("const", "prop", "spec")) {
       fit <- sauze_fit(cfg, wc)
-      expect_s3_class(fit, "rc_2seg_powerlaw")
+      expect_s3_class(fit, "rc_powerlaw_2seg")
       expect_s3_class(fit, "rating_curve")
       k <- fit$curve_parameters[["k"]]
       expect_true(

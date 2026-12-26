@@ -12,7 +12,7 @@ all_fits <- function() {
     rc_poly = rc_poly(discharge, stage, data = thompson),
     rc_poly_prop = rc_poly(discharge, stage, data = thompson, variance = "prop"),
     rc_loess = rc_loess(discharge, stage, data = thompson),
-    rc_2seg_powerlaw = rc_2seg_powerlaw(discharge, stage, data = thompson, variance = "prop",
+    rc_powerlaw_2seg = rc_powerlaw_2seg(discharge, stage, data = thompson, variance = "prop",
                               kstart = 2)
   )
 }
@@ -48,13 +48,13 @@ test_that("one-segment coef() agrees with the underlying nls model", {
 test_that("two-segment curve_parameters hold one value per segment", {
   skip_if_not_installed("RBaM")
   d <- RBaM::SauzeGaugings
-  pw <- rc_2seg_powerlaw(Q, H, data = d, kstart = 1)
+  pw <- rc_powerlaw_2seg(Q, H, data = d, kstart = 1)
   expect_named(pw$curve_parameters, c("a", "b", "c", "k"))
   expect_equal(lengths(pw$curve_parameters), c(a = 1L, b = 2L, c = 2L, k = 1L))
   expect_named(coef(pw), c("a1", "b1", "c1", "b2", "c2", "k"))
   expect_equal(unname(coef(pw)[["b2"]]), pw$curve_parameters$b[2])
 
-  cp <- rc_2seg_powerlaw(Q, H, data = d, combine = "add", kstart = 1)
+  cp <- rc_powerlaw_2seg(Q, H, data = d, combine = "add", kstart = 1)
   expect_equal(lengths(cp$curve_parameters), c(a = 2L, b = 2L, c = 1L, k = 1L))
   expect_named(coef(cp), c("a1", "b1", "c1", "a2", "b2", "k"))
 })
@@ -70,7 +70,7 @@ test_that("settings are enough to refit", {
 
 test_that("the two-segment fit no longer takes conflev or predlev", {
   expect_error(
-    rc_2seg_powerlaw(discharge, stage, data = thompson, kstart = 2, variance = "prop",
+    rc_powerlaw_2seg(discharge, stage, data = thompson, kstart = 2, variance = "prop",
                 conflev = 0.9),
     class = "rlib_error_dots_nonempty"
   )
@@ -88,7 +88,7 @@ test_that("the fit records its weighting scheme, with any estimate", {
   expect_true(is.numeric(fit$variance$exponent) && length(fit$variance$exponent) == 1L)
   # settings keep the scheme as given, for refitting
   expect_null(fit$settings$variance$exponent)
-  expect_s3_class(rc_powerlaw(discharge, stage, data = thompson)$variance, "rc_var_none")
+  expect_s3_class(rc_powerlaw(discharge, stage, data = thompson)$variance, "rc_var_const")
   # the power describes the scatter, not the curve
   expect_named(coef(fit), c("a", "b", "c"))
   expect_named(fit$curve_parameters, c("a", "b", "c"))
@@ -100,7 +100,7 @@ test_that("converged reweighting is recorded", {
   for (fit in list(
     rc_powerlaw(discharge, stage, data = thompson, variance = "prop"),
     rc_poly(discharge, stage, data = thompson, variance = "prop"),
-    rc_2seg_powerlaw(discharge, stage, data = thompson, variance = "prop", kstart = 2)
+    rc_powerlaw_2seg(discharge, stage, data = thompson, variance = "prop", kstart = 2)
   )) {
     expect_true(fit$irls$converged)
     expect_gt(fit$irls$iterations, 1L)
@@ -122,7 +122,7 @@ test_that("reweighting that runs out of rounds warns and says so", {
     "did not converge"
   )
   expect_warning(
-    rc_2seg_powerlaw(discharge, stage, data = thompson, variance = var_prop(maxiter = 1), kstart = 2),
+    rc_powerlaw_2seg(discharge, stage, data = thompson, variance = var_prop(maxiter = 1), kstart = 2),
     "did not converge"
   )
 })
@@ -142,7 +142,7 @@ test_that("every table the package returns is a tibble", {
     p <- suppressMessages(predict(fits[[nm]], new_stage = 3, conflev = 0.95))
     expect_s3_class(p, "tbl_df")
   }
-  two <- fits$rc_2seg_powerlaw
+  two <- fits$rc_powerlaw_2seg
   expect_s3_class(two$kstart_search, "tbl_df")
   expect_s3_class(
     suppressWarnings(boot_limits(two, new_stage = 3, conflev = 0.9, B = 5,
@@ -176,7 +176,7 @@ test_that("no code relies on partial matching", {
       )
       coef(fit)
     }
-    boot_limits(fits$rc_2seg_powerlaw, new_stage = 2, conflev = 0.9,
+    boot_limits(fits$rc_powerlaw_2seg, new_stage = 2, conflev = 0.9,
                      predlev = 0.9, B = 3, seed = 1)
   })
 })
@@ -202,7 +202,7 @@ test_that("fitted() and residuals() work for every fit", {
 })
 
 test_that("residuals divided by the sd match the underlying model's", {
-  for (variance in list("none", "prop", "power")) {
+  for (variance in list("const", "prop", "power")) {
     fit <- rc_powerlaw(discharge, stage, data = thompson, variance = variance)
     expect_equal(unname(fitted(fit)), unname(as.numeric(fitted(fit$model))))
     expect_equal(

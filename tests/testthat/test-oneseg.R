@@ -247,7 +247,7 @@ test_that("the log-scale fit explains why it takes no variance scheme", {
 
 
 test_that("rc_powerlaw() holds a given offset fixed, under every weighting", {
-  for (scheme in list("none", "prop", "power")) {
+  for (scheme in list("const", "prop", "power")) {
     est <- rc_powerlaw(discharge, stage, data = thompson, variance = scheme)
     fixed <- rc_powerlaw(discharge, stage, data = thompson, variance = scheme,
                          offset = est$curve_parameters$c)

@@ -2,14 +2,14 @@
 % Please edit documentation in R/variance.R
 \name{variance}
 \alias{variance}
-\alias{var_none}
+\alias{var_const}
 \alias{var_prop}
 \alias{var_power}
 \alias{var_spec}
 \alias{print.rc_variance}
 \title{Variance schemes for rating-curve fits}
 \usage{
-var_none()
+var_const()
 
 var_prop(tol = 1e-06, maxiter = 100)
 
@@ -42,14 +42,14 @@ An object of class \code{"rc_variance"}.
 \description{
 How the variance of the gaugings about the curve is modelled. Pass one of
 these as the \code{variance} argument of \code{\link[=rc_powerlaw]{rc_powerlaw()}}, \code{\link[=rc_poly]{rc_poly()}},
-\code{\link[=rc_loess]{rc_loess()}} or \code{\link[=rc_2seg_powerlaw]{rc_2seg_powerlaw()}}. The fits weight each gauging by the
+\code{\link[=rc_loess]{rc_loess()}} or \code{\link[=rc_powerlaw_2seg]{rc_powerlaw_2seg()}}. The fits weight each gauging by the
 reciprocal of its variance.
 }
 \details{
 \ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#experimental}{\figure{lifecycle-experimental.svg}{options: alt='[Experimental]'}}}{\strong{[Experimental]}} The interface for modelling the
 scatter is likely to grow, and may change.
 \itemize{
-\item \code{var_none()}: the variance is the same at every flow (ordinary least
+\item \code{var_const()}: the variance is the same at every flow (ordinary least
 squares).
 \item \code{var_prop()}: the standard deviation is proportional to the flow, that
 is, a constant coefficient of variation. The variances, proportional to
@@ -76,8 +76,8 @@ exactly as their variances say. A new gauging has no variance given, so
 prediction limits are returned as \code{NA}.
 }
 
-The strings \code{"none"}, \code{"prop"} and \code{"power"} are shorthand for
-\code{var_none()}, \code{var_prop()} and \code{var_power()} with their defaults.
+The strings \code{"const"}, \code{"prop"} and \code{"power"} are shorthand for
+\code{var_const()}, \code{var_prop()} and \code{var_power()} with their defaults.
 }
 \examples{
 rc_powerlaw(discharge, stage, data = thompson, variance = var_prop())

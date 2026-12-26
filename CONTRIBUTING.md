@@ -50,14 +50,14 @@ agreed before the work starts. Items marked *(to discuss)* are undecided.
 
 **Models**
 
-* Curves with more than two segments, as `rc_pseg_*()`. The search over
+* Curves with more than two segments, as `rc_powerlaw_pseg()`. The search over
   starting breakpoints would need to cover several breakpoints, kept in
   order.
 * More two-segment fits: first, on the log-log scale
-  (`rc_2seg_powerlaw_log()`). *(to discuss)* Fits whose segments are not power
+  (`rc_powerlaw_2seg_log()`). *(to discuss)* Fits whose segments are not power
   laws; hydraulic controls are usually modelled as power laws, so this may
   not be needed.
-* A known offset for each segment in `rc_2seg_powerlaw()`, as
+* A known offset for each segment in `rc_powerlaw_2seg()`, as
   `rc_powerlaw()` and `rc_powerlaw_log()` have.
 * More ways for segments to combine than `combine = "replace"` and `"add"`,
   which multi-segment curves will need. BaRatin describes them with a
@@ -66,7 +66,7 @@ agreed before the work starts. Items marked *(to discuss)* are undecided.
   "replace" is `rbind(c(1, 0), c(0, 1))` and "add" is
   `rbind(c(1, 0), c(1, 1))`. `combine` could accept such a matrix, keeping
   "replace" and "add" as shorthands, but users should never have to write
-  one: common configurations need names. `rc_2seg_powerlaw()` stays as a
+  one: common configurations need names. `rc_powerlaw_2seg()` stays as a
   convenience for two segments. *(to discuss)* How to name the
   configurations; see the design notes.
 * A breakpoint-averaged interval method for two-segment curves, which

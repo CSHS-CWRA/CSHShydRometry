@@ -41,7 +41,7 @@
 #'     [rc_loess()].}
 #'   \item{`rse`}{The residual standard error: the estimated scatter of the
 #'     gaugings about the curve, on the scale the variance scheme sets. It
-#'     is in the units of discharge under [var_none()], a fraction of the
+#'     is in the units of discharge under [var_const()], a fraction of the
 #'     discharge under [var_prop()], and on the log scale for
 #'     [rc_powerlaw_log()]. Under [var_spec()] it is a scale factor for the
 #'     variances given, 1 when the gaugings scatter exactly as they say.}
@@ -102,7 +102,7 @@ coef.rating_curve <- function(object, ...) {
 
 #' @rdname coef.rating_curve
 #' @export
-coef.rc_2seg_powerlaw <- function(object, ...) {
+coef.rc_powerlaw_2seg <- function(object, ...) {
   stats::coef(object$model)
 }
 

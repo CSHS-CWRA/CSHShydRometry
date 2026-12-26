@@ -7,7 +7,7 @@
 \alias{predict.rc_powerlaw_log}
 \alias{predict.rating_curve}
 \alias{predict.rc_powerlaw}
-\alias{predict.rc_2seg_powerlaw}
+\alias{predict.rc_powerlaw_2seg}
 \title{Predict discharge from a rating curve}
 \usage{
 \method{predict}{rc_loess}(
@@ -50,7 +50,7 @@
   method = c("delta", "boot")
 )
 
-\method{predict}{rc_2seg_powerlaw}(
+\method{predict}{rc_powerlaw_2seg}(
   object,
   ...,
   new_stage = NULL,
@@ -62,7 +62,7 @@
 }
 \arguments{
 \item{object}{A fit from \code{\link[=rc_powerlaw]{rc_powerlaw()}}, \code{\link[=rc_powerlaw_log]{rc_powerlaw_log()}},
-\code{\link[=rc_poly]{rc_poly()}}, \code{\link[=rc_loess]{rc_loess()}} or \code{\link[=rc_2seg_powerlaw]{rc_2seg_powerlaw()}}.}
+\code{\link[=rc_poly]{rc_poly()}}, \code{\link[=rc_loess]{rc_loess()}} or \code{\link[=rc_powerlaw_2seg]{rc_powerlaw_2seg()}}.}
 
 \item{...}{For \code{method = "boot"}, its settings:
 \describe{
@@ -189,7 +189,7 @@ smoother's approximations. The approximation is good with plenty of
 gaugings, and poorer with few, beyond the range of the gaugings, or
 near the breakpoint of a two-segment curve. The limits are exact only
 for fits that are linear in their parameters with weights fixed in
-advance: \code{\link[=rc_poly]{rc_poly()}} with \code{\link[=var_none]{var_none()}} or \code{\link[=var_spec]{var_spec()}}, and
+advance: \code{\link[=rc_poly]{rc_poly()}} with \code{\link[=var_const]{var_const()}} or \code{\link[=var_spec]{var_spec()}}, and
 \code{\link[=rc_powerlaw_log]{rc_powerlaw_log()}} with \code{offset} given.
 }
 
@@ -245,7 +245,7 @@ rbind(
 # bootstrap band does not.
 if (requireNamespace("RBaM", quietly = TRUE)) {
   sauze <- RBaM::SauzeGaugings
-  fit2 <- rc_2seg_powerlaw(Q, H, data = sauze, kstart = 1)
+  fit2 <- rc_powerlaw_2seg(Q, H, data = sauze, kstart = 1)
   hp <- c(1, 1.5, 2, 4)
   predict(fit2, new_stage = hp, conflev = 0.95)
   predict(fit2, new_stage = hp, conflev = 0.95, method = "boot", B = 50)

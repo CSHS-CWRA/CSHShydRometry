@@ -2,12 +2,12 @@
 % Please edit documentation in R/rating-curve.R
 \name{coef.rating_curve}
 \alias{coef.rating_curve}
-\alias{coef.rc_2seg_powerlaw}
+\alias{coef.rc_powerlaw_2seg}
 \title{Estimated parameters of a rating curve}
 \usage{
 \method{coef}{rating_curve}(object, ...)
 
-\method{coef}{rc_2seg_powerlaw}(object, ...)
+\method{coef}{rc_powerlaw_2seg}(object, ...)
 }
 \arguments{
 \item{object}{A rating curve fit.}

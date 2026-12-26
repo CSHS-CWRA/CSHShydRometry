@@ -11,7 +11,7 @@ test_that("pred_sd is the standard deviation behind the prediction limits", {
     rc_powerlaw(discharge, stage, data = thompson, offset = -1.3),
     rc_poly(discharge, stage, data = thompson),
     rc_poly(discharge, stage, data = thompson, variance = "prop"),
-    rc_2seg_powerlaw(
+    rc_powerlaw_2seg(
       discharge,
       stage,
       data = thompson,
@@ -94,7 +94,7 @@ test_that("pred_sd comes back NA for an NA stage", {
 })
 
 test_that("the bootstrap gives its own pred_sd", {
-  two <- rc_2seg_powerlaw(
+  two <- rc_powerlaw_2seg(
     discharge,
     stage,
     data = thompson,

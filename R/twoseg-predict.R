@@ -2,7 +2,7 @@
 
 #' @rdname predict.rating_curve
 #' @export
-predict.rc_2seg_powerlaw <- function(
+predict.rc_powerlaw_2seg <- function(
   object,
   ...,
   new_stage = NULL,
@@ -54,16 +54,16 @@ predict.rc_2seg_powerlaw <- function(
 
 #' Delta-method limits for a two-segment fit
 #'
-#' The `method = "delta"` back end of [predict.rc_2seg_powerlaw()]. It
+#' The `method = "delta"` back end of [predict.rc_powerlaw_2seg()]. It
 #' linearises the curve about the estimates, holding the breakpoint fixed, so
-#' the band jumps at the breakpoint. Under `var_none()` and `var_spec()` it
+#' the band jumps at the breakpoint. Under `var_const()` and `var_spec()` it
 #' uses [investr::predFit()]; under `var_prop()`, `nlspw_limits()`.
 #'
-#' @param object An `rc_2seg_powerlaw` fit.
+#' @param object An `rc_powerlaw_2seg` fit.
 #' @param ... Must be empty.
 #' @param new_stage,conflev,predlev,pred_sd As in
-#'   [predict.rc_2seg_powerlaw()].
-#' @return A tibble; see [predict.rc_2seg_powerlaw()] for the columns.
+#'   [predict.rc_powerlaw_2seg()].
+#' @return A tibble; see [predict.rc_powerlaw_2seg()] for the columns.
 #' @noRd
 delta_limits_2seg <- function(
   object,
@@ -76,7 +76,7 @@ delta_limits_2seg <- function(
   rlang::check_dots_empty()
   stage <- if (is.null(new_stage)) stage_grid(object) else new_stage
   # NA stages are allowed, and come back as NA rows, by
-  # predict.rc_2seg_powerlaw(); Inf is an error
+  # predict.rc_powerlaw_2seg(); Inf is an error
   checkmate::assert_numeric(
     stage,
     min.len = 1L,
@@ -99,7 +99,7 @@ delta_limits_2seg <- function(
   # Confidence limits (uncertainty in the mean curve). Route by weighting:
   # unweighted/user-weighted -> delta method; proportional -> nlspw_limits().
   if (conflim) {
-    if (wts_code == "none" || wts_code == "spec") {
+    if (wts_code == "const" || wts_code == "spec") {
       ci_mat <- investr::predFit(
         mod,
         newdata = stage_df,
@@ -127,7 +127,7 @@ delta_limits_2seg <- function(
       out_df$pi_lwr <- NA_real_
       out_df$pi_upr <- NA_real_
     } else {
-      if (wts_code == "none") {
+      if (wts_code == "const") {
         pi_mat <- investr::predFit(
           mod,
           newdata = stage_df,

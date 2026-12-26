@@ -17,7 +17,7 @@
 #'   the range of the gaugings are `NA`. (This sets loess's `surface` to
 #'   `"direct"` or `"interpolate"`; see [stats::predict.loess()].)
 #' @param variance `r lifecycle::badge("experimental")` How the variance of
-#'   the gaugings about the curve is modelled: `var_none()` (or `"none"`, the default), `var_prop()` (or
+#'   the gaugings about the curve is modelled: `var_const()` (or `"const"`, the default), `var_prop()` (or
 #'   `"prop"`), or `var_spec()` with the variances. See [variance]. Under `var_prop()`
 #'   the loess curve is refitted in rounds, like the parametric fits.
 #' @return An `rc_loess` object; see [rating_curve] for its contents. A loess
@@ -36,7 +36,7 @@ rc_loess <- function(
   degree = 2,
   span = 0.75,
   extrapolate = TRUE,
-  variance = var_none()
+  variance = var_const()
 ) {
   # error checks
   # discharge and stage may use columns of `data`, or be vectors
@@ -91,7 +91,7 @@ rc_loess <- function(
     wts <- res$weights
     irls <- res$irls
   } else {
-    if (wts_code == "none") {
+    if (wts_code == "const") {
       wts <- rep(1, length(discharge))
     }
     mod_lo <- fit_lo(wts)

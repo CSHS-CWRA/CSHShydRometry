@@ -24,7 +24,7 @@ reference:
 
   - title: Fitting a two-segment curve
     contents:
-      - rc_2seg_powerlaw
+      - rc_powerlaw_2seg
 
   - title: Variance
     desc: How the scatter of the gaugings about the curve is modelled.

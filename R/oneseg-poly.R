@@ -12,7 +12,7 @@
 #'   to be named in full.
 #' @param degree Polynomial degree; positive whole number. Default 2.
 #' @param variance `r lifecycle::badge("experimental")` How the variance of
-#'   the gaugings about the curve is modelled: `var_none()` (or `"none"`, the default), `var_prop()` (or
+#'   the gaugings about the curve is modelled: `var_const()` (or `"const"`, the default), `var_prop()` (or
 #'   `"prop"`), or `var_spec()` with the variances. See [variance].
 #' @return An `rc_poly` object; see [rating_curve] for its contents. The
 #'   coefficients are named `b0`, `b1`, ... by power of `stage`.
@@ -28,7 +28,7 @@ rc_poly <- function(
   ...,
   data = NULL,
   degree = 2,
-  variance = var_none()
+  variance = var_const()
 ) {
   # error checks and warnings
   # discharge and stage may use columns of `data`, or be vectors
@@ -66,7 +66,7 @@ rc_poly <- function(
   }
 
   # fit model
-  if (wts_code == "none") {
+  if (wts_code == "const") {
     # use ols to determine optimal parameters
     mod_poly <- stats::lm(formula = lm_modform, data = qh_fit)
     mod_sum <- summary(mod_poly)
@@ -114,7 +114,7 @@ rc_poly <- function(
     irls <- res$irls
     mod_sum <- summary(mod_poly)
   }
-  if (wts_code == "none") {
+  if (wts_code == "const") {
     wts <- rep(1, length(discharge))
   }
   coefs <- unname(stats::coef(mod_poly))
@@ -228,7 +228,7 @@ predict.rc_poly <- function(
     out_df$pi_upr <- NA_real_
   }
   if (predlim && wts_code != "spec") {
-    if (wts_code == "none") {
+    if (wts_code == "const") {
       pi_mat <- stats::predict(
         mod,
         newdata = stage_df,

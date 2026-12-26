@@ -5,7 +5,7 @@ test_that("the shorthand strings match the constructors", {
   b <- rc_powerlaw(discharge, stage, data = thompson, variance = var_prop())
   expect_equal(coef(a), coef(b))
   expect_equal(
-    coef(rc_powerlaw(discharge, stage, data = thompson, variance = "none")),
+    coef(rc_powerlaw(discharge, stage, data = thompson, variance = "const")),
     coef(rc_powerlaw(discharge, stage, data = thompson))
   )
 })
@@ -29,7 +29,7 @@ test_that("the fit records its weighting scheme", {
 })
 
 test_that("weighting schemes print what they are", {
-  expect_output(print(var_none()), "none")
+  expect_output(print(var_const()), "const")
   expect_output(print(var_prop(maxiter = 20)), "maxiter = 20")
   expect_output(print(var_spec(c(1, 2, 3))), "for 3 gaugings")
   d <- thompson[!is.na(thompson$uncertainty_pct), ]
@@ -61,7 +61,7 @@ test_that("control is passed to nls()", {
     "maximum of 1"
   )
   expect_error(
-    rc_2seg_powerlaw(discharge, stage, data = thompson, variance = "prop",
+    rc_powerlaw_2seg(discharge, stage, data = thompson, variance = "prop",
                 control = list(maxiter = 1)),
     "failed from every starting breakpoint"
   )
@@ -78,7 +78,7 @@ test_that("the old arguments are gone", {
     list(nls_tol = 1e-3), list(nls_maxiter = 5), list(config = "add")
   )) {
     expect_error(
-      do.call(rc_2seg_powerlaw, c(list(thompson$discharge, thompson$stage), old)),
+      do.call(rc_powerlaw_2seg, c(list(thompson$discharge, thompson$stage), old)),
       class = "rlib_error_dots_nonempty"
     )
   }
@@ -118,8 +118,8 @@ test_that("var_power() is for rc_powerlaw() only, and says why", {
     )
   }
   expect_error(
-    rc_2seg_powerlaw(discharge, stage, data = thompson, variance = "power"),
-    "not in `rc_2seg_powerlaw\\(\\)`"
+    rc_powerlaw_2seg(discharge, stage, data = thompson, variance = "power"),
+    "not in `rc_powerlaw_2seg\\(\\)`"
   )
 })
 

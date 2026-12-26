@@ -153,7 +153,7 @@ reweight_in_rounds <- function(fit_fun, yp, start, tol, maxiter) {
 
 #' The loss a fit minimises, for comparing fits from different starts
 #'
-#' With fixed weights (`var_none()`, `var_spec()`), the weighted residual sum
+#' With fixed weights (`var_const()`, `var_spec()`), the weighted residual sum
 #' of squares. Under `var_prop()`, the reweighting does not minimise a
 #' weighted sum of squares: it settles where the Gamma quasi-likelihood
 #' (Wedderburn, 1974) is maximised, so the loss is its negative,

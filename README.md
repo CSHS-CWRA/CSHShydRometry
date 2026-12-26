@@ -94,7 +94,7 @@ changes one line:
 - `rc_powerlaw()`: a power law, fitted on the original scale.
 - `rc_powerlaw_log()`: a power law, fitted on the log-log scale.
 - `rc_poly()`, `rc_loess()`: a polynomial, or a smooth curve.
-- `rc_2seg_powerlaw()`: two power laws joined at a breakpoint (below).
+- `rc_powerlaw_2seg()`: two power laws joined at a breakpoint (below).
 
 `predict()` gives back the same columns for every model, so results from
 different models line up:
@@ -122,7 +122,7 @@ predict(fit_poly, new_stage = 3, conflev = 0.95)
 
 Where the river’s control changes, say when the water rises out of the
 channel onto a floodplain, one power law is not enough.
-`rc_2seg_powerlaw()` fits two power laws that meet at a breakpoint
+`rc_powerlaw_2seg()` fits two power laws that meet at a breakpoint
 stage, estimated along with them. The Ardèche at Sauze, from the RBaM
 package, is such a river; each of its gaugings comes with a reported
 standard uncertainty, which gives its variance:
@@ -133,7 +133,7 @@ sauze <- tibble::tibble(
   discharge = RBaM::SauzeGaugings$Q,
   uncertainty_sd = RBaM::SauzeGaugings$uQ
 )
-fit2 <- rc_2seg_powerlaw(
+fit2 <- rc_powerlaw_2seg(
   discharge, stage,
   data = sauze,
   variance = var_spec(sauze$uncertainty_sd^2)

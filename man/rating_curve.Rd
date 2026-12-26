@@ -45,7 +45,7 @@ to fit: \code{\link[stats:nls]{stats::nls()}} for most power laws, \code{\link[s
 \code{\link[=rc_loess]{rc_loess()}}.}
 \item{\code{rse}}{The residual standard error: the estimated scatter of the
 gaugings about the curve, on the scale the variance scheme sets. It
-is in the units of discharge under \code{\link[=var_none]{var_none()}}, a fraction of the
+is in the units of discharge under \code{\link[=var_const]{var_const()}}, a fraction of the
 discharge under \code{\link[=var_prop]{var_prop()}}, and on the log scale for
 \code{\link[=rc_powerlaw_log]{rc_powerlaw_log()}}. Under \code{\link[=var_spec]{var_spec()}} it is a scale factor for the
 variances given, 1 when the gaugings scatter exactly as they say.}

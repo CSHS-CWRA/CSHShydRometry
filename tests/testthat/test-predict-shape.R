@@ -17,7 +17,7 @@ one_seg_fits <- function() {
 }
 
 two_seg_fit <- function() {
-  rc_2seg_powerlaw(
+  rc_powerlaw_2seg(
     thompson$discharge,
     thompson$stage,
     variance = "prop",

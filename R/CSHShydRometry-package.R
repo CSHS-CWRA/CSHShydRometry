@@ -25,7 +25,7 @@
 #'
 #' Two segments, joined at an estimated breakpoint:
 #' \itemize{
-#'   \item [rc_2seg_powerlaw()] — with `combine = "replace"`: the upper power
+#'   \item [rc_powerlaw_2seg()] — with `combine = "replace"`: the upper power
 #'     law takes over from the lower at the breakpoint; with 
 #'     `combine = "add"`: it adds to the discharge carried at the breakpoint.
 #' }
@@ -35,7 +35,7 @@
 #' gaugings scatter about the curve. `r lifecycle::badge("experimental")`
 #' This interface may change:
 #' \itemize{
-#'   \item [var_none()] — the same scatter at every flow (constant variance).
+#'   \item [var_const()] — the same scatter at every flow (constant variance).
 #'   \item [var_prop()] — scatter proportional to the flow.
 #'   \item [var_power()] — scatter proportional to a power of the flow, with
 #'     the power estimated; [rc_powerlaw()] only at this time.
@@ -52,10 +52,10 @@
 #' come back as `NA` rather than as missing columns, so results from different
 #' approaches stack directly.
 #'
-#' For two-segment curves, [predict.rc_2seg_powerlaw()] takes a `method`. The
+#' For two-segment curves, [predict.rc_powerlaw_2seg()] takes a `method`. The
 #' default, `"delta"`, is fast but unreliable near the breakpoint, where the
 #' mean function is not differentiable; `"boot"` costs a refit per resample
-#' and behaves much better there. See [predict.rc_2seg_powerlaw()] for the detail.
+#' and behaves much better there. See [predict.rc_powerlaw_2seg()] for the detail.
 #'
 #' @section Data:
 #' [thompson] ships with the package and suits the single-segment models. The

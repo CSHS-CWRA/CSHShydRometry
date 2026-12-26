@@ -30,7 +30,7 @@ In both, the offset \eqn{c} is estimated, or held at a value given as
 
 Two segments, joined at an estimated breakpoint:
 \itemize{
-\item \code{\link[=rc_2seg_powerlaw]{rc_2seg_powerlaw()}} — with \code{combine = "replace"}: the upper power
+\item \code{\link[=rc_powerlaw_2seg]{rc_powerlaw_2seg()}} — with \code{combine = "replace"}: the upper power
 law takes over from the lower at the breakpoint; with
 \code{combine = "add"}: it adds to the discharge carried at the breakpoint.
 }
@@ -42,7 +42,7 @@ The constructors that take \code{variance} offer four models of how the
 gaugings scatter about the curve. \ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#experimental}{\figure{lifecycle-experimental.svg}{options: alt='[Experimental]'}}}{\strong{[Experimental]}}
 This interface may change:
 \itemize{
-\item \code{\link[=var_none]{var_none()}} — the same scatter at every flow (constant variance).
+\item \code{\link[=var_const]{var_const()}} — the same scatter at every flow (constant variance).
 \item \code{\link[=var_prop]{var_prop()}} — scatter proportional to the flow.
 \item \code{\link[=var_power]{var_power()}} — scatter proportional to a power of the flow, with
 the power estimated; \code{\link[=rc_powerlaw]{rc_powerlaw()}} only at this time.
@@ -61,10 +61,10 @@ weighting: \code{stage}, \code{fit}, and — when \code{conflev} or \code{predle
 come back as \code{NA} rather than as missing columns, so results from different
 approaches stack directly.
 
-For two-segment curves, \code{\link[=predict.rc_2seg_powerlaw]{predict.rc_2seg_powerlaw()}} takes a \code{method}. The
+For two-segment curves, \code{\link[=predict.rc_powerlaw_2seg]{predict.rc_powerlaw_2seg()}} takes a \code{method}. The
 default, \code{"delta"}, is fast but unreliable near the breakpoint, where the
 mean function is not differentiable; \code{"boot"} costs a refit per resample
-and behaves much better there. See \code{\link[=predict.rc_2seg_powerlaw]{predict.rc_2seg_powerlaw()}} for the detail.
+and behaves much better there. See \code{\link[=predict.rc_powerlaw_2seg]{predict.rc_powerlaw_2seg()}} for the detail.
 }
 
 \section{Data}{

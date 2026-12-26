@@ -50,7 +50,7 @@ boot_limits <- function(
   fitter <- match.fun(class(object)[1])
   fit_args <- object$settings
   # rc_powerlaw_log() has no variance scheme
-  wts_code <- if (is.null(fit_args$variance)) "none" else fit_args$variance$type
+  wts_code <- if (is.null(fit_args$variance)) "const" else fit_args$variance$type
 
   qh <- object$gaugings
   qc <- qh$discharge
@@ -166,7 +166,7 @@ scatter_sd <- function(object, fit) {
   }
   power <- switch(
     object$settings$variance$type,
-    none = 0,
+    const = 0,
     prop = 1,
     power = object$variance$exponent,
     spec = NA_real_

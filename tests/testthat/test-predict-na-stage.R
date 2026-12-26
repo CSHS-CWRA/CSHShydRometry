@@ -24,14 +24,14 @@ fits <- list(
   poly_spec = fit(rc_poly, variance = spec, data = known),
   loess_none = fit(rc_loess),
   loess_prop = fit(rc_loess, variance = "prop"),
-  twoseg_prop = fit(rc_2seg_powerlaw, kstart = 2, variance = "prop")
+  twoseg_prop = fit(rc_powerlaw_2seg, kstart = 2, variance = "prop")
 )
 # Thompson's two-segment fit converges only with proportional weights; the
 # Ardeche at Sauze, in RBaM, fits under the other schemes
 if (requireNamespace("RBaM", quietly = TRUE)) {
   sauze <- RBaM::SauzeGaugings
-  fits$twoseg_none <- rc_2seg_powerlaw(Q, H, data = sauze, kstart = 1)
-  fits$twoseg_spec <- rc_2seg_powerlaw(
+  fits$twoseg_none <- rc_powerlaw_2seg(Q, H, data = sauze, kstart = 1)
+  fits$twoseg_spec <- rc_powerlaw_2seg(
     Q,
     H,
     data = sauze,

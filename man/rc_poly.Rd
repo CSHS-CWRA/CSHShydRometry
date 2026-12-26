@@ -4,7 +4,7 @@
 \alias{rc_poly}
 \title{Fit polynomial rating curve}
 \usage{
-rc_poly(discharge, stage, ..., data = NULL, degree = 2, variance = var_none())
+rc_poly(discharge, stage, ..., data = NULL, degree = 2, variance = var_const())
 }
 \arguments{
 \item{discharge}{<\code{\link[rlang:args_data_masking]{data-masking}}> Discharge: a
@@ -22,7 +22,7 @@ evaluated.}
 \item{degree}{Polynomial degree; positive whole number. Default 2.}
 
 \item{variance}{\ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#experimental}{\figure{lifecycle-experimental.svg}{options: alt='[Experimental]'}}}{\strong{[Experimental]}} How the variance of
-the gaugings about the curve is modelled: \code{var_none()} (or \code{"none"}, the default), \code{var_prop()} (or
+the gaugings about the curve is modelled: \code{var_const()} (or \code{"const"}, the default), \code{var_prop()} (or
 \code{"prop"}), or \code{var_spec()} with the variances. See \link{variance}.}
 }
 \value{

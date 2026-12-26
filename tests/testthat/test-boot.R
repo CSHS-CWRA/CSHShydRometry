@@ -39,7 +39,7 @@ test_that("the bootstrap returns the same shape as the delta method", {
 })
 
 test_that("bootstrap limits are close to the delta method's on Thompson", {
-  # where the variance scheme describes the scatter, which "none" does not
+  # where the variance scheme describes the scatter, which "const" does not
   for (f in with_limits[-1]) {
     b <- boot(f, conflev = 0.9, predlev = 0.9, pred_sd = TRUE, B = 300)
     d <- delta(f, conflev = 0.9, predlev = 0.9, pred_sd = TRUE)

@@ -23,7 +23,7 @@
 #' @param ... Must be empty. Present so that every argument after it has
 #'   to be named in full.
 #' @param variance `r lifecycle::badge("experimental")` How the variance of
-#'   the gaugings about the curve is modelled: `var_none()` (or `"none"`, the default), `var_prop()` (or
+#'   the gaugings about the curve is modelled: `var_const()` (or `"const"`, the default), `var_prop()` (or
 #'   `"prop"`), `var_power()` (or `"power"`), or `var_spec()` with the
 #'   variances. See [variance].
 #' @param offset The offset, \eqn{c} in the formula: `NULL` (the default) to
@@ -49,7 +49,7 @@ rc_powerlaw <- function(
   stage,
   ...,
   data = NULL,
-  variance = var_none(),
+  variance = var_const(),
   offset = NULL,
   control = stats::nls.control(maxiter = 1000, tol = 1e-6)
 ) {
@@ -108,8 +108,8 @@ rc_powerlaw <- function(
   irls <- NULL
 
   # use nls to determine optimal parameters - no weights or specified weights
-  if (wts_code %in% c("none", "spec")) {
-    if (wts_code == "none") {
+  if (wts_code %in% c("const", "spec")) {
+    if (wts_code == "const") {
       wts <- rep(1, length(discharge))
     }
     checkmate::assert_numeric(wts, len = length(discharge), .var.name = "wts")
@@ -255,7 +255,7 @@ rc_powerlaw <- function(
 #' gaugings, and poorer with few, beyond the range of the gaugings, or
 #' near the breakpoint of a two-segment curve. The limits are exact only
 #' for fits that are linear in their parameters with weights fixed in
-#' advance: [rc_poly()] with [var_none()] or [var_spec()], and
+#' advance: [rc_poly()] with [var_const()] or [var_spec()], and
 #' [rc_powerlaw_log()] with `offset` given.
 #'
 #' @section Where there are no prediction limits:
@@ -265,7 +265,7 @@ rc_powerlaw <- function(
 #' [rc_loess()], for which prediction limits are not implemented.
 #'
 #' @param object A fit from [rc_powerlaw()], [rc_powerlaw_log()],
-#'   [rc_poly()], [rc_loess()] or [rc_2seg_powerlaw()].
+#'   [rc_poly()], [rc_loess()] or [rc_powerlaw_2seg()].
 #' @param ... For `method = "boot"`, its settings:
 #'   \describe{
 #'     \item{`B`}{The number of resamples that must fit successfully
@@ -350,7 +350,7 @@ rc_powerlaw <- function(
 #' # bootstrap band does not.
 #' if (requireNamespace("RBaM", quietly = TRUE)) {
 #'   sauze <- RBaM::SauzeGaugings
-#'   fit2 <- rc_2seg_powerlaw(Q, H, data = sauze, kstart = 1)
+#'   fit2 <- rc_powerlaw_2seg(Q, H, data = sauze, kstart = 1)
 #'   hp <- c(1, 1.5, 2, 4)
 #'   predict(fit2, new_stage = hp, conflev = 0.95)
 #'   predict(fit2, new_stage = hp, conflev = 0.95, method = "boot", B = 50)
@@ -436,7 +436,7 @@ predict.rc_powerlaw <- function(
   yvec <- unname(stats::predict(mod, newdata = stage_df))
   out_df <- data.frame(stage = stage, fit = yvec)
   if (conflim) {
-    if (wts_code == "none" || wts_code == "spec") {
+    if (wts_code == "const" || wts_code == "spec") {
       ci_mat <- investr::predFit(
         mod,
         newdata = stage_df,
@@ -464,7 +464,7 @@ predict.rc_powerlaw <- function(
     out_df$pi_upr <- NA_real_
   }
   if (predlim && wts_code != "spec") {
-    if (wts_code == "none") {
+    if (wts_code == "const") {
       pi_mat <- investr::predFit(
         mod,
         newdata = stage_df,

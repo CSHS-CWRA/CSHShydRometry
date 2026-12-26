@@ -4,13 +4,13 @@
 #'
 #' How the variance of the gaugings about the curve is modelled. Pass one of
 #' these as the `variance` argument of [rc_powerlaw()], [rc_poly()],
-#' [rc_loess()] or [rc_2seg_powerlaw()]. The fits weight each gauging by the
+#' [rc_loess()] or [rc_powerlaw_2seg()]. The fits weight each gauging by the
 #' reciprocal of its variance.
 #'
 #' `r lifecycle::badge("experimental")` The interface for modelling the
 #' scatter is likely to grow, and may change.
 #'
-#' * `var_none()`: the variance is the same at every flow (ordinary least
+#' * `var_const()`: the variance is the same at every flow (ordinary least
 #'   squares).
 #' * `var_prop()`: the standard deviation is proportional to the flow, that
 #'   is, a constant coefficient of variation. The variances, proportional to
@@ -36,8 +36,8 @@
 #'   exactly as their variances say. A new gauging has no variance given, so
 #'   prediction limits are returned as `NA`.
 #'
-#' The strings `"none"`, `"prop"` and `"power"` are shorthand for
-#' `var_none()`, `var_prop()` and `var_power()` with their defaults.
+#' The strings `"const"`, `"prop"` and `"power"` are shorthand for
+#' `var_const()`, `var_prop()` and `var_power()` with their defaults.
 #'
 #' @param values The variances, one per gauging, as a numeric vector: for
 #'   example `sd^2`, where `sd` is the standard uncertainty of each discharge.
@@ -69,8 +69,8 @@ NULL
 
 #' @rdname variance
 #' @export
-var_none <- function() {
-  new_variance("none")
+var_const <- function() {
+  new_variance("const")
 }
 
 
@@ -111,7 +111,7 @@ var_spec <- function(values) {
 print.rc_variance <- function(x, ...) {
   desc <- switch(
     x$type,
-    none = "none (the same at every flow)",
+    const = "constant (the same at every flow)",
     prop = sprintf(
       "standard deviation proportional to the flow (tol = %g, maxiter = %d)",
       x$tol,
@@ -134,7 +134,7 @@ print.rc_variance <- function(x, ...) {
 
 #' Construct a variance scheme
 #'
-#' @param type `"none"`, `"prop"`, `"power"` or `"spec"`.
+#' @param type `"const"`, `"prop"`, `"power"` or `"spec"`.
 #' @param ... Its settings.
 #' @return An object of class `c("rc_var_<type>", "rc_variance")`.
 #' @noRd
@@ -169,7 +169,7 @@ var_nlme <- function(varfunc, type, ...) {
 
 #' Resolve the `variance` argument of a fitting function
 #'
-#' Accepts an `"rc_variance"` object or the shorthand `"none"`, `"prop"` or
+#' Accepts an `"rc_variance"` object or the shorthand `"const"`, `"prop"` or
 #' `"power"`, and, for specified variances, drops those of gaugings with a
 #' missing stage or discharge, so that the variances stay aligned with the
 #' gaugings the fit keeps.
@@ -185,10 +185,10 @@ resolve_variance <- function(variance, keep, fitter, power_ok = FALSE) {
     variance <- switch(
       rlang::arg_match0(
         variance,
-        c("none", "prop", "power", "spec"),
+        c("const", "prop", "power", "spec"),
         arg_nm = "variance"
       ),
-      none = var_none(),
+      const = var_const(),
       prop = var_prop(),
       power = var_power(),
       spec = stop(
@@ -199,8 +199,8 @@ resolve_variance <- function(variance, keep, fitter, power_ok = FALSE) {
   }
   if (!inherits(variance, "rc_variance")) {
     stop(
-      "`variance` must be \"none\", \"prop\", \"power\", or made by ",
-      "`var_none()`, `var_prop()`, `var_power()` or `var_spec()`.",
+      "`variance` must be \"const\", \"prop\", \"power\", or made by ",
+      "`var_const()`, `var_prop()`, `var_power()` or `var_spec()`.",
       call. = FALSE
     )
   }

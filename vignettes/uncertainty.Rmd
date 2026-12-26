@@ -71,7 +71,7 @@ legend("bottomright", c("Fitted curve", "95% confidence limits",
 ## The variance scheme shapes the limits
 
 The variance scheme is a statement about the scatter, so it decides how the
-prediction limits change with the flow. With `var_none()` the scatter is the
+prediction limits change with the flow. With `var_const()` the scatter is the
 same at every flow; with `var_prop()` it grows in proportion to the flow.
 
 Let's make a function to calculate prediction interval widths.
@@ -87,15 +87,15 @@ Now apply that function to see how the widths differ:
 
 ```{r}
 at <- c(1, 8)
-fit_none <- rc_powerlaw(discharge, stage, data = thompson)
+fit_const <- rc_powerlaw(discharge, stage, data = thompson)
 tibble::tibble(
   stage = at,
-  none = pi_widths(fit_none, at = at),
+  const = pi_widths(fit_const, at = at),
   prop = pi_widths(fit, at = at)
 )
 ```
 
-Under `var_none()` the prediction band is nearly as wide at low flow as at
+Under `var_const()` the prediction band is nearly as wide at low flow as at
 high flow, which is implausible here: the gaugings in `vignette("fitting")`
 scatter in proportion to the flow. Under `var_prop()` the band is narrow at
 low flow and wide at high flow, as the gaugings are.
@@ -388,7 +388,7 @@ sauze <- tibble::tibble(
   discharge = RBaM::SauzeGaugings$Q,
   uncertainty_sd = RBaM::SauzeGaugings$uQ
 )
-fit2 <- rc_2seg_powerlaw(
+fit2 <- rc_powerlaw_2seg(
   discharge,
   stage,
   data = sauze,

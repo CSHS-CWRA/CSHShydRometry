@@ -1,7 +1,7 @@
 # The two-segment interval methods, and the dispatcher over them.
 
 two_seg_fit <- function(combine = "replace", kstart = 2) {
-  rc_2seg_powerlaw(
+  rc_powerlaw_2seg(
     thompson$discharge,
     thompson$stage,
     combine = combine,
@@ -58,7 +58,7 @@ test_that("both ways of combining the segments fit and predict", {
   # the compound fit needs the default search over starting breakpoints
   for (cfg in c("replace", "add")) {
     fit <- two_seg_fit(cfg, kstart = NULL)
-    expect_s3_class(fit, "rc_2seg_powerlaw")
+    expect_s3_class(fit, "rc_powerlaw_2seg")
     expect_s3_class(fit, "rating_curve")
     p <- predict(fit, new_stage = c(1, 3), conflev = 0.95)
     expect_true(all(is.finite(p$fit)))

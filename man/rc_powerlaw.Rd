@@ -9,7 +9,7 @@ rc_powerlaw(
   stage,
   ...,
   data = NULL,
-  variance = var_none(),
+  variance = var_const(),
   offset = NULL,
   control = stats::nls.control(maxiter = 1000, tol = 1e-06)
 )
@@ -28,7 +28,7 @@ to be named in full.}
 evaluated.}
 
 \item{variance}{\ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#experimental}{\figure{lifecycle-experimental.svg}{options: alt='[Experimental]'}}}{\strong{[Experimental]}} How the variance of
-the gaugings about the curve is modelled: \code{var_none()} (or \code{"none"}, the default), \code{var_prop()} (or
+the gaugings about the curve is modelled: \code{var_const()} (or \code{"const"}, the default), \code{var_prop()} (or
 \code{"prop"}), \code{var_power()} (or \code{"power"}), or \code{var_spec()} with the
 variances. See \link{variance}.}
 

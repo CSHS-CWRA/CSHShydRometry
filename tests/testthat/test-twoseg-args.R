@@ -19,32 +19,32 @@ two_control <- function() {
   data.frame(stage = stage, discharge = mu * (1 + 0.03 * sin(7 * seq_along(stage))))
 }
 
-sauze_fit <- function(combine = "replace", variance = "none") {
+sauze_fit <- function(combine = "replace", variance = "const") {
   d <- sauze()
   if (identical(variance, "spec")) {
     variance <- var_spec(d$uQ^2)
   }
-  rc_2seg_powerlaw(Q, H, data = d, combine = combine, variance = variance, kstart = 1)
+  rc_powerlaw_2seg(Q, H, data = d, combine = combine, variance = variance, kstart = 1)
 }
 
 # -- arguments -----------------------------------------------------------------
 
 test_that("too few gaugings is an error", {
-  expect_error(rc_2seg_powerlaw(1:6, 1:6), "too few")
+  expect_error(rc_powerlaw_2seg(1:6, 1:6), "too few")
 })
 
 test_that("a misspelled argument is an error, not ignored", {
   expect_error(
-    rc_2seg_powerlaw(discharge, stage, data = thompson, kstrat = 2),
+    rc_powerlaw_2seg(discharge, stage, data = thompson, kstrat = 2),
     "must be empty"
   )
-  fit <- rc_2seg_powerlaw(Q, H, data = sauze(), kstart = 1)
+  fit <- rc_powerlaw_2seg(Q, H, data = sauze(), kstart = 1)
   expect_error(boot_limits(fit, new_stage = 2, N = 10), "must be empty")
 })
 
 test_that("kfixed holds the breakpoint at kstart", {
-  expect_error(rc_2seg_powerlaw(Q, H, data = sauze(), kfixed = TRUE), "kstart")
-  fit <- rc_2seg_powerlaw(Q, H, data = sauze(), kfixed = TRUE, kstart = 1.8)
+  expect_error(rc_powerlaw_2seg(Q, H, data = sauze(), kfixed = TRUE), "kstart")
+  fit <- rc_powerlaw_2seg(Q, H, data = sauze(), kfixed = TRUE, kstart = 1.8)
   expect_equal(fit$curve_parameters[["k"]], 1.8)
 })
 
@@ -53,27 +53,27 @@ test_that("kbounds limit the breakpoint search", {
   # sensitive to their starting values to test the bounds on reliably across
   # platforms. This fit converges from any start between about 1.05 and 1.75.
   d <- two_control()
-  fit <- rc_2seg_powerlaw(discharge, stage, data = d, kbounds = c(1, 2), kstart = 1.5)
+  fit <- rc_powerlaw_2seg(discharge, stage, data = d, kbounds = c(1, 2), kstart = 1.5)
   expect_equal(fit$curve_parameters[["k"]], 1.5, tolerance = 0.02)
-  fit2 <- rc_2seg_powerlaw(discharge, stage, data = d, kstart = 1.3, kbounds = c(1, 2))
+  fit2 <- rc_powerlaw_2seg(discharge, stage, data = d, kstart = 1.3, kbounds = c(1, 2))
   expect_equal(fit2$settings$kbounds, c(1, 2))
   expect_equal(fit2$curve_parameters[["k"]], fit$curve_parameters[["k"]], tolerance = 1e-4)
   expect_error(
-    rc_2seg_powerlaw(discharge, stage, data = d, kstart = 3, kbounds = c(1, 2)),
+    rc_powerlaw_2seg(discharge, stage, data = d, kstart = 3, kbounds = c(1, 2)),
     "invalid"
   )
 })
 
 test_that("kstart must leave three gaugings in each segment", {
   expect_error(
-    rc_2seg_powerlaw(Q, H, data = sauze(), kstart = min(sauze()$H)),
+    rc_powerlaw_2seg(Q, H, data = sauze(), kstart = min(sauze()$H)),
     "at least 3"
   )
 })
 
 test_that("two-segment fits keep the specified weights for the bootstrap", {
   d <- sauze()
-  fit <- rc_2seg_powerlaw(Q, H, data = d, variance = var_spec(d$uQ^2), kstart = 1)
+  fit <- rc_powerlaw_2seg(Q, H, data = d, variance = var_spec(d$uQ^2), kstart = 1)
   expect_equal(fit$settings$variance$values, d$uQ^2)
 })
 
@@ -81,7 +81,7 @@ test_that("specified variances stay aligned when gaugings are dropped", {
   d <- sauze()
   w <- d$uQ^2
   d$Q[5] <- NA
-  fit <- rc_2seg_powerlaw(Q, H, data = d, variance = var_spec(w), kstart = 1)
+  fit <- rc_powerlaw_2seg(Q, H, data = d, variance = var_spec(w), kstart = 1)
   expect_equal(fit$settings$variance$values, w[-5])
   # and the bootstrap, which resamples them, still runs
   b <- suppressWarnings(
@@ -93,7 +93,7 @@ test_that("specified variances stay aligned when gaugings are dropped", {
 # -- delta ---------------------------------------------------------------------
 
 test_that("delta prediction limits under each weighting", {
-  for (wc in c("none", "prop")) {
+  for (wc in c("const", "prop")) {
     fit <- sauze_fit("replace", wc)
     p <- predict(fit, new_stage = c(1, 3), conflev = 0.95, predlev = 0.95)
     expect_true(all(p$pi_lwr < p$ci_lwr & p$ci_upr < p$pi_upr), info = wc)
@@ -103,7 +103,7 @@ test_that("delta prediction limits under each weighting", {
 # -- boot ----------------------------------------------------------------------
 
 test_that("boot prediction limits under each weighting", {
-  for (wc in c("none", "prop", "spec")) {
+  for (wc in c("const", "prop", "spec")) {
     fit <- sauze_fit("replace", wc)
     p <- suppressWarnings(
       boot_limits(fit, new_stage = c(1, 3), conflev = 0.9, predlev = 0.9,
@@ -126,7 +126,7 @@ test_that("boot refuses spec weights it cannot resample", {
 })
 
 test_that("boot warns when too few resamples converge", {
-  fit <- sauze_fit("replace", "none")
+  fit <- sauze_fit("replace", "const")
   # corrupt the arguments so that every refit fails
   fit$settings$kstart <- -100
   expect_warning(
@@ -141,7 +141,7 @@ test_that("boot warns when too few resamples converge", {
 
 test_that("by default, starting breakpoints span the search range", {
   d <- two_control()
-  fit <- rc_2seg_powerlaw(discharge, stage, data = d)
+  fit <- rc_powerlaw_2seg(discharge, stage, data = d)
   s <- fit$kstart_search
   expect_named(s, c("kstart", "k", "loss"))
   expect_equal(nrow(s), 10L)
@@ -154,17 +154,17 @@ test_that("by default, starting breakpoints span the search range", {
 })
 
 test_that("kbounds set the range the default starts span", {
-  fit <- rc_2seg_powerlaw(discharge, stage, data = two_control(), kbounds = c(1, 2))
+  fit <- rc_powerlaw_2seg(discharge, stage, data = two_control(), kbounds = c(1, 2))
   expect_true(all(fit$kstart_search$kstart > 1 & fit$kstart_search$kstart < 2))
   expect_equal(fit$curve_parameters[["k"]], 1.5, tolerance = 0.02)
 })
 
 test_that("a vector of starting breakpoints is tried in turn", {
-  fit <- rc_2seg_powerlaw(discharge, stage, data = two_control(), kstart = c(1.2, 1.4, 1.6))
+  fit <- rc_powerlaw_2seg(discharge, stage, data = two_control(), kstart = c(1.2, 1.4, 1.6))
   expect_equal(fit$kstart_search$kstart, c(1.2, 1.4, 1.6))
   expect_equal(fit$settings$kstart, c(1.2, 1.4, 1.6))
   expect_error(
-    rc_2seg_powerlaw(discharge, stage, data = two_control(), kfixed = TRUE, kstart = c(1, 2)),
+    rc_powerlaw_2seg(discharge, stage, data = two_control(), kfixed = TRUE, kstart = c(1, 2)),
     "single value"
   )
 })
@@ -173,7 +173,7 @@ test_that("starts that fail are recorded and passed over", {
   skip_if_not_installed("RBaM")
   d <- RBaM::SauzeGaugings
   # from starting breakpoints of 1.95 and above this fit used to fail
-  fit <- rc_2seg_powerlaw(Q, H, data = d, variance = var_spec(d$uQ^2),
+  fit <- rc_powerlaw_2seg(Q, H, data = d, variance = var_spec(d$uQ^2),
                      kbounds = c(1.5, 2.5))
   expect_true(anyNA(fit$kstart_search$k))
   expect_equal(fit$curve_parameters[["k"]], 1.62, tolerance = 0.01)
@@ -181,7 +181,7 @@ test_that("starts that fail are recorded and passed over", {
 
 test_that("a fit that fails from every start is an error", {
   expect_error(
-    rc_2seg_powerlaw(-thompson$discharge, thompson$stage),
+    rc_powerlaw_2seg(-thompson$discharge, thompson$stage),
     "failed from every starting breakpoint"
   )
 })
@@ -190,7 +190,7 @@ test_that("fits are compared on the loss they minimise", {
   discharge <- c(1, 2, 3, 4)
   # fixed weights: the weighted residual sum of squares
   expect_equal(
-    fit_loss(discharge, discharge + 0.1, w = rep(2, 4), variance_type = "none"),
+    fit_loss(discharge, discharge + 0.1, w = rep(2, 4), variance_type = "const"),
     2 * 4 * 0.01
   )
   # proportional: the negative Gamma quasi-likelihood, smallest at mu = y
@@ -218,6 +218,6 @@ test_that("the add form's upper starting values never fail", {
 test_that("a starting breakpoint at a gauged stage works under add", {
   d <- sauze()
   at_gauging <- sort(d$H)[length(d$H) - 3]
-  fit <- rc_2seg_powerlaw(Q, H, data = d, combine = "add", kstart = at_gauging)
+  fit <- rc_powerlaw_2seg(Q, H, data = d, combine = "add", kstart = at_gauging)
   expect_true(is.finite(fit$curve_parameters$k))
 })

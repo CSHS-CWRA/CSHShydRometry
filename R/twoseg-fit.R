@@ -24,7 +24,7 @@
 #' @param kbounds Lower and upper bounds for `k`, or `NULL` to keep at least
 #'   three gaugings in each segment.
 #' @param variance `r lifecycle::badge("experimental")` How the variance of
-#'   the gaugings about the curve is modelled: `var_none()` (or `"none"`, the default), `var_prop()` (or
+#'   the gaugings about the curve is modelled: `var_const()` (or `"const"`, the default), `var_prop()` (or
 #'   `"prop"`), or `var_spec()` with the variances. See [variance].
 #' @param control Settings for [stats::nls()], as from [stats::nls.control()].
 #'   The fit uses the `"port"` algorithm, which ignores `tol`; its own
@@ -53,7 +53,7 @@
 #' breakpoints `nls()` fails outright, and from others it settles on a
 #' local optimum. Trying several starts guards against both. Of the fits that
 #' succeed, the one kept has the smallest loss, the quantity the fit
-#' minimises. Under [var_none()] and [var_spec()], that is the weighted
+#' minimises. Under [var_const()] and [var_spec()], that is the weighted
 #' residual sum of squares. Under [var_prop()] it is not what you might
 #' expect: the reweighting does not minimise the sum of squared relative
 #' residuals, but settles where the Gamma quasi-likelihood is maximised, so
@@ -69,7 +69,7 @@
 #' A single `kstart` makes both the fit and the bootstrap faster, but both
 #' then rest on that one start.
 #'
-#' @return An object of class `c("rc_2seg_powerlaw", "rating_curve")`; see
+#' @return An object of class `c("rc_powerlaw_2seg", "rating_curve")`; see
 #'   [rating_curve] for its contents. `curve_parameters` holds the estimated parameters by
 #'   type, one value per segment: under `"replace"`, `a` has a single value
 #'   because the upper segment's coefficient is fixed by continuity, and under
@@ -86,7 +86,7 @@
 #' @examples
 #' # The Thompson is close to a single control, so its two-segment fit needs
 #' # proportional weights to converge.
-#' fit <- rc_2seg_powerlaw(discharge, stage, data = thompson, variance = "prop")
+#' fit <- rc_powerlaw_2seg(discharge, stage, data = thompson, variance = "prop")
 #' fit
 #' coef(fit)
 #'
@@ -100,12 +100,12 @@
 #' # carries a reported uncertainty for every gauging.
 #' if (requireNamespace("RBaM", quietly = TRUE)) {
 #'   sauze <- RBaM::SauzeGaugings
-#'   repl <- rc_2seg_powerlaw(Q, H, data = sauze, kstart = 1)
-#'   add <- rc_2seg_powerlaw(Q, H, data = sauze, combine = "add", kstart = 1)
+#'   repl <- rc_powerlaw_2seg(Q, H, data = sauze, kstart = 1)
+#'   add <- rc_powerlaw_2seg(Q, H, data = sauze, combine = "add", kstart = 1)
 #'   c(replace = repl$curve_parameters[["k"]], add = add$curve_parameters[["k"]])
 #'
 #'   # variances from the reported gauging uncertainties
-#'   rc_2seg_powerlaw(
+#'   rc_powerlaw_2seg(
 #'     Q,
 #'     H,
 #'     data = sauze,
@@ -114,7 +114,7 @@
 #'   )
 #' }
 #' @export
-rc_2seg_powerlaw <- function(
+rc_powerlaw_2seg <- function(
   discharge,
   stage,
   ...,
@@ -123,7 +123,7 @@ rc_2seg_powerlaw <- function(
   kstart = NULL,
   kfixed = FALSE,
   kbounds = NULL,
-  variance = var_none(),
+  variance = var_const(),
   control = stats::nls.control(maxiter = 1000)
 ) {
   # -- 1. Inputs: tidy evaluation, checks, missing values ----
@@ -146,7 +146,7 @@ rc_2seg_powerlaw <- function(
   weighting <- resolve_variance(
     variance,
     keep = stats::complete.cases(discharge, stage),
-    fitter = "rc_2seg_powerlaw"
+    fitter = "rc_powerlaw_2seg"
   )
   wts_code <- weighting$type
   # the engine fits with weights, the reciprocals of the variances
@@ -216,7 +216,7 @@ rc_2seg_powerlaw <- function(
     )
   }
 
-  if (wts_code == "none") {
+  if (wts_code == "const") {
     wts <- rep(1, length(discharge))
   }
   if (wts_code != "prop") {
@@ -319,10 +319,10 @@ rc_2seg_powerlaw <- function(
     }
     # -- 6. Fit: one pass for fixed weights, IRLS for "prop" ----
     # Fit the model. Two paths: a single nls fit when the weights are known up
-    # front ("none" or user-supplied "spec"), or an iteratively reweighted loop
+    # front ("const" or user-supplied "spec"), or an iteratively reweighted loop
     # when the weights depend on the fitted values ("prop").
     #
-    # Path 1: fixed weights (OLS if wts_code == "none", else the supplied wts).
+    # Path 1: fixed weights (OLS if wts_code == "const", else the supplied wts).
     if (wts_code != "prop") {
       mod_nls <- stats::nls(
         formula = modform,
@@ -458,7 +458,7 @@ rc_2seg_powerlaw <- function(
     rse = mod_sum$sigma,
     model = mod_nls
   )
-  structure(outlist, class = c("rc_2seg_powerlaw", "rating_curve"))
+  structure(outlist, class = c("rc_powerlaw_2seg", "rating_curve"))
 }
 
 
