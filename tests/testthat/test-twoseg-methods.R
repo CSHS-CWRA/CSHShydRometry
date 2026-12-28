@@ -1,7 +1,9 @@
+set.seed(1)
+
 # The two-segment interval methods, and the dispatcher over them.
 
 two_seg_fit <- function(combine = "replace", kstart = 2) {
-  rc_powerlaw_2seg(
+  rc_powerlaw2(
     thompson$discharge,
     thompson$stage,
     combine = combine,
@@ -37,7 +39,7 @@ test_that("every interval method returns the same columns", {
   expect_named(
     suppressWarnings(
       boot_limits(fit, new_stage = hp, conflev = 0.95, predlev = NULL,
-                       B = 25, seed = 1)
+                       B = 25)
     ),
     want
   )
@@ -49,7 +51,7 @@ test_that("the fitted curve is the same whichever method is asked for", {
   d <- delta_limits_2seg(fit, new_stage = hp, conflev = NULL)
   b <- suppressWarnings(
     boot_limits(fit, new_stage = hp, conflev = NULL, predlev = NULL,
-                     B = 25, seed = 1)
+                     B = 25)
   )
   expect_equal(d$fit, b$fit)
 })
@@ -58,7 +60,7 @@ test_that("both ways of combining the segments fit and predict", {
   # the compound fit needs the default search over starting breakpoints
   for (cfg in c("replace", "add")) {
     fit <- two_seg_fit(cfg, kstart = NULL)
-    expect_s3_class(fit, "rc_powerlaw_2seg")
+    expect_s3_class(fit, "rc_powerlaw2")
     expect_s3_class(fit, "rating_curve")
     p <- predict(fit, new_stage = c(1, 3), conflev = 0.95)
     expect_true(all(is.finite(p$fit)))

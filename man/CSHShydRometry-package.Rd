@@ -6,7 +6,7 @@
 \alias{CSHShydRometry-package}
 \title{CSHShydRometry: Statistical Methods for Rating Curves}
 \description{
-Fits stage-discharge rating curves by a range of statistical methods, and attaches confidence and prediction limits to the fitted curve. Single-segment curves may be fitted as a power law (by ordinary or nonlinear least squares, on the log-log or the natural scale, or by generalised nonlinear least squares), as a polynomial, or by loess. Two-segment power-law curves are also supported: above an estimated breakpoint, the upper segment either takes over from the lower one or adds to it. Every fit is given a 'predict()' method returning the same columns, so results from different approaches can be combined directly.
+Fits stage-discharge rating curves by a range of statistical methods, and attaches confidence and prediction limits to the fitted curve. Single-segment curves may be fitted as a power law (by ordinary or nonlinear least squares, on the log-log or the natural scale, or by generalised nonlinear least squares), as a polynomial, or by loess. Two-segment power-law curves are also supported: above an estimated breakpoint, the upper segment either takes over from the lower one or adds to it. Power laws can also be fitted by Bayesian inference, with priors from the hydraulic controls, using the 'BaM' engine through the 'RBaM' package. Every fit is given a 'predict()' method returning the same columns, so results from different approaches can be combined directly.
 }
 \section{Fitting a rating curve}{
 
@@ -30,15 +30,25 @@ In both, the offset \eqn{c} is estimated, or held at a value given as
 
 Two segments, joined at an estimated breakpoint:
 \itemize{
-\item \code{\link[=rc_powerlaw_2seg]{rc_powerlaw_2seg()}} — with \code{combine = "replace"}: the upper power
+\item \code{\link[=rc_powerlaw2]{rc_powerlaw2()}} — with \code{combine = "replace"}: the upper power
 law takes over from the lower at the breakpoint; with
-\code{combine = "add"}: it adds to the discharge carried at the breakpoint.
+\code{combine = "add"}: it adds to the discharge carried at the
+breakpoint; with \code{combine = "growing"}: it adds to the lower power
+law, which goes on rising.
+}
+
+By Bayesian inference, with priors from the hydraulic controls (the
+BaRatin method, run by BaM through the RBaM package):
+\itemize{
+\item \code{\link[=rc_powerlaw_bayes]{rc_powerlaw_bayes()}}, \code{\link[=rc_powerlaw2_bayes]{rc_powerlaw2_bayes()}} — one and two
+segments. Priors are made with \code{\link[=priors_1seg]{priors_1seg()}}, \code{\link[=priors_2seg]{priors_2seg()}}, the
+\link{controls} functions and \code{\link[=elicit]{elicit()}}.
 }
 }
 
 \section{Variance}{
 
-The constructors that take \code{variance} offer four models of how the
+The constructors that take \code{variance} offer these models of how the
 gaugings scatter about the curve. \ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#experimental}{\figure{lifecycle-experimental.svg}{options: alt='[Experimental]'}}}{\strong{[Experimental]}}
 This interface may change:
 \itemize{
@@ -49,6 +59,11 @@ the power estimated; \code{\link[=rc_powerlaw]{rc_powerlaw()}} only at this time
 \item \code{\link[=var_spec]{var_spec()}} — variances supplied by the user, typically from
 reported gauging uncertainties. A new observation's scatter is then
 not identified by the fit, so prediction limits are returned as \code{NA}.
+\item \code{\link[=var_linear]{var_linear()}} — scatter with a constant part and a part
+proportional to the flow, both estimated.
+\item \code{var_spec()} added to \code{var_const()}, \code{var_prop()} or
+\code{var_linear()} — the gaugings' own uncertainties, plus scatter they
+do not account for, which is estimated.
 }
 See \link{variance}.
 }
@@ -61,16 +76,16 @@ weighting: \code{stage}, \code{fit}, and — when \code{conflev} or \code{predle
 come back as \code{NA} rather than as missing columns, so results from different
 approaches stack directly.
 
-For two-segment curves, \code{\link[=predict.rc_powerlaw_2seg]{predict.rc_powerlaw_2seg()}} takes a \code{method}. The
+For two-segment curves, \code{\link[=predict.rc_powerlaw2]{predict.rc_powerlaw2()}} takes a \code{method}. The
 default, \code{"delta"}, is fast but unreliable near the breakpoint, where the
 mean function is not differentiable; \code{"boot"} costs a refit per resample
-and behaves much better there. See \code{\link[=predict.rc_powerlaw_2seg]{predict.rc_powerlaw_2seg()}} for the detail.
+and behaves much better there. See \code{\link[=predict.rc_powerlaw2]{predict.rc_powerlaw2()}} for the detail.
 }
 
 \section{Data}{
 
 \link{thompson} ships with the package and suits the single-segment models. The
-two-segment examples prefer the Ardeche at Sauze, \code{RBaM::SauzeGaugings},
+two-segment examples prefer the Ardeche at Sauze, from \code{\link[=sauze]{sauze()}},
 which has a clearer change of control; RBaM is a suggested dependency used
 only as a source of that data.
 }

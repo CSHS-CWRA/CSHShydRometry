@@ -119,3 +119,36 @@ test_that("qqnorm() plots the scaled residuals of every kind of fit", {
   # the values alone, with nothing drawn
   expect_named(qqnorm(fits[[1]], plot.it = FALSE), c("x", "y"))
 })
+
+test_that("residual plots say what to look for, by variance scheme", {
+  fits <- list(
+    const = rc_powerlaw(discharge, stage, data = thompson),
+    prop = rc_powerlaw(discharge, stage, data = thompson, variance = "prop"),
+    log = rc_powerlaw_log(discharge, stage, data = thompson),
+    loess = rc_loess(discharge, stage, data = thompson),
+    spec = rc_powerlaw(
+      discharge,
+      stage,
+      data = thompson,
+      variance = var_spec(thompson$discharge^2)
+    )
+  )
+  hints <- sapply(fits, \(fit) {
+    sapply(c("scaled", "difference", "percent"), residual_hint, x = fit)
+  })
+  expect_true(all(grepl("supports your variance model", hints["scaled", ])))
+  expect_match(hints["difference", "const"], "suggests a non-constant")
+  expect_match(hints["difference", "loess"], "suggests a non-constant")
+  expect_match(hints["difference", "prop"], "megaphone shape is expected")
+  expect_match(hints["difference", "log"], "megaphone shape is expected")
+  expect_match(hints["difference", "spec"], "variances you gave")
+  expect_match(hints["percent", "prop"], "is expected")
+  expect_match(hints["percent", "log"], "is expected")
+  expect_match(hints["percent", "const"], "suggests a proportional")
+  grDevices::pdf(NULL)
+  withr::defer(grDevices::dev.off())
+  expect_no_error(plot(fits$prop, what = "scaled"))
+  expect_no_error(plot(fits$prop, what = "scaled", hint = FALSE))
+  expect_no_error(qqnorm(fits$prop, hint = FALSE))
+  expect_error(plot(fits$prop, hint = NA), "hint")
+})

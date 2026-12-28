@@ -82,7 +82,7 @@ test_that("every kind of fit gives a table", {
     rc_powerlaw_log(discharge, stage, data = thompson),
     rc_poly(discharge, stage, data = thompson),
     rc_loess(discharge, stage, data = thompson),
-    rc_powerlaw_2seg(
+    rc_powerlaw2(
       discharge,
       stage,
       data = thompson,

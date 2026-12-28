@@ -4,13 +4,16 @@
 \alias{qqnorm.rating_curve}
 \title{Normal QQ plot of a rating curve's residuals}
 \usage{
-\method{qqnorm}{rating_curve}(y, ...)
+\method{qqnorm}{rating_curve}(y, ..., hint = TRUE)
 }
 \arguments{
 \item{y}{A rating curve fit.}
 
 \item{...}{Passed to \code{\link[stats:qqnorm]{stats::qqnorm()}} for the points, such as \code{col},
 \code{pch} or \code{main}.}
+
+\item{hint}{Whether to write what to look for along the bottom of the
+plot: "Check that the points lie close to the line.".}
 }
 \value{
 A list with elements \code{x}, the normal quantiles, and \code{y}, the

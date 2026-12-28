@@ -21,7 +21,9 @@ Description: Fits stage-discharge rating curves by a range of statistical
     generalised nonlinear least squares), as a polynomial, or by loess.
     Two-segment power-law curves are also supported: above an estimated
     breakpoint, the upper segment either takes over from the lower one or
-    adds to it. Every fit is given a 'predict()' method returning the
+    adds to it. Power laws can also be fitted by Bayesian inference, with
+    priors from the hydraulic controls, using the 'BaM' engine through the
+    'RBaM' package. Every fit is given a 'predict()' method returning the
     same columns, so results from different approaches can be combined
     directly.
 Encoding: UTF-8

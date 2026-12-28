@@ -9,7 +9,7 @@
 #'
 #' @param object A `rating_curve` fit.
 #' @param ... Must be empty.
-#' @param new_stage,conflev,predlev,pred_sd,B,seed,max_tries_factor As in
+#' @param new_stage,conflev,predlev,pred_sd,B,max_tries_factor As in
 #'   [predict.rc_powerlaw()].
 #' @return A tibble, with attribute `"B_success"`.
 #' @noRd
@@ -21,7 +21,6 @@ boot_limits <- function(
   predlev = NULL,
   pred_sd = FALSE,
   B = 1000,
-  seed = NULL,
   max_tries_factor = 3
 ) {
   checkmate::assert_class(object, "rating_curve")
@@ -37,13 +36,9 @@ boot_limits <- function(
   checkmate::assert_number(conflev, null.ok = TRUE, lower = 0, upper = 1)
   checkmate::assert_number(predlev, null.ok = TRUE, lower = 0, upper = 1)
   checkmate::assert_count(B, positive = TRUE)
-  checkmate::assert_number(seed, null.ok = TRUE)
   checkmate::assert_number(max_tries_factor, lower = 1)
   rlang::check_dots_empty()
 
-  if (!is.null(seed)) {
-    set.seed(seed)
-  }
   # The function and the arguments the fit was made with. Refitting with
   # anything else would bootstrap a different model from the one being
   # reported on. The fitting functions are named after their classes.
@@ -56,8 +51,11 @@ boot_limits <- function(
   qc <- qh$discharge
   hc <- qh$stage
   n <- length(hc)
-  wts_full <- if (wts_code == "spec") fit_args$variance$values
-  if (wts_code == "spec" && (is.null(wts_full) || length(wts_full) != n)) {
+  # variances given for the gaugings, alone or in a sum, are resampled
+  # along with them
+  given <- wts_code %in% c("spec", "sum")
+  wts_full <- if (given) fit_args$variance$values
+  if (given && (is.null(wts_full) || length(wts_full) != n)) {
     stop(
       "The bootstrap needs the variances given to `var_spec()`, one for each ",
       "gauging the fit kept.",
@@ -81,8 +79,8 @@ boot_limits <- function(
     tries <- tries + 1L
     s <- sample.int(n, n, replace = TRUE)
     args_b <- fit_args
-    if (wts_code == "spec") {
-      args_b$variance <- new_variance("spec", values = wts_full[s])
+    if (given) {
+      args_b$variance$values <- wts_full[s]
     }
     # a resample whose reweighting does not converge counts as a failure,
     # like one whose fit errors, rather than warning once per resample
@@ -160,6 +158,9 @@ boot_limits <- function(
 scatter_sd <- function(object, fit) {
   if (inherits(object, "rc_powerlaw_log")) {
     return(rep(object$rse, length(fit)))
+  }
+  if (has_scatter(object$settings$variance)) {
+    return(scatter_at(object$variance$scatter_sd, fit))
   }
   if (inherits(object, "rc_loess")) {
     return(rep(NA_real_, length(fit)))

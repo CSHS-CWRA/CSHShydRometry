@@ -1,3 +1,5 @@
+set.seed(1)
+
 # predict(method = "boot") for every kind of fit. The two-segment fit's
 # bootstrap has its own tests, in test-twoseg-*.R.
 
@@ -5,8 +7,9 @@ known <- thompson[!is.na(thompson$uncertainty_pct), ]
 spec <- var_spec((known$uncertainty_pct / 100 * known$discharge / 2)^2)
 at <- c(1, 4, 7)
 boot <- function(fit, ..., B = 60) {
+  set.seed(1)
   suppressMessages(
-    predict(fit, new_stage = at, method = "boot", B = B, seed = 1, ...)
+    predict(fit, new_stage = at, method = "boot", B = B, ...)
   )
 }
 delta <- function(fit, ...) {
@@ -114,8 +117,7 @@ test_that("the bootstrap keeps NA stages, and loess inside its gaugings", {
     new_stage = c(2, NA, 6),
     conflev = 0.9,
     method = "boot",
-    B = 10,
-    seed = 1
+    B = 10
   ))
   expect_equal(is.na(out$ci_lwr), c(FALSE, TRUE, FALSE))
   expect_equal(attr(out, "B_success"), 10)

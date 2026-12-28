@@ -311,19 +311,15 @@ beyond it; `vignette("uncertainty")` takes that up.
 ## A curve in two segments
 
 Where the control changes, for example when the water rises out of the
-channel onto a floodplain, one power law is not enough. `rc_powerlaw_2seg()`
+channel onto a floodplain, one power law is not enough. `rc_powerlaw2()`
 fits two power laws that meet at a breakpoint stage, $k$.
 
-The Ardèche at Sauze, from the RBaM package, has such a change. RBaM calls
-its columns `H`, `Q` and `uQ`; here they get the names used in this package.
+The Ardèche at Sauze, from the RBaM package, has such a change; `sauze()`
+fetches its gaugings, with the column names used in this package.
 Each gauging comes with its standard uncertainty, in cubic meters per second.
 
 ```{r, eval = has_rbam}
-sauze <- tibble::tibble(
-  stage = RBaM::SauzeGaugings$H,
-  discharge = RBaM::SauzeGaugings$Q,
-  uncertainty_sd = RBaM::SauzeGaugings$uQ
-)
+sauze <- sauze()
 plot(
   stage ~ discharge,
   data = sauze,
@@ -352,12 +348,12 @@ Q = a_1 (k - c_1)^{b_1} + a_2 (h - k)^{b_2}.
 $$
 
 ```{r, eval = has_rbam}
-fit_repl <- rc_powerlaw_2seg(
+fit_repl <- rc_powerlaw2(
   discharge, stage,
   data = sauze,
   variance = var_spec(sauze$uncertainty_sd^2)
 )
-fit_add <- rc_powerlaw_2seg(
+fit_add <- rc_powerlaw2(
   discharge, stage,
   data = sauze,
   combine = "add",
@@ -387,6 +383,29 @@ legend("bottomright", c("Upper segment replaces", "Upper segment adds"),
        lty = 1:2, lwd = 2, bty = "n")
 ```
 
+Under `"add"` the lower power law stops where the upper one starts: above
+the breakpoint it stays at the discharge it had there. A third way,
+`"growing"`, lets it go on rising with stage, as a channel does while its
+floodplain floods:
+
+$$
+Q = a_1 (h - c_1)^{b_1} + a_2 (h - k)^{b_2}.
+$$
+
+This is the form BaRatin uses for a control that adds to another.
+
+```{r, eval = has_rbam}
+fit_grow <- rc_powerlaw2(
+  discharge, stage,
+  data = sauze,
+  combine = "growing",
+  variance = var_spec(sauze$uncertainty_sd^2)
+)
+coef(fit_grow)
+```
+
 Gaugings are sparse near the breakpoint at Sauze, so where exactly it lies is
 uncertain, which affects the limits on the curve there; see
-`vignette("uncertainty")`.
+`vignette("uncertainty")`. The same curves can be fitted by Bayesian
+inference, with priors from what is known of the controls; see
+`vignette("bayesian")`.

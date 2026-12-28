@@ -25,13 +25,23 @@
 #'
 #' Two segments, joined at an estimated breakpoint:
 #' \itemize{
-#'   \item [rc_powerlaw_2seg()] — with `combine = "replace"`: the upper power
-#'     law takes over from the lower at the breakpoint; with 
-#'     `combine = "add"`: it adds to the discharge carried at the breakpoint.
+#'   \item [rc_powerlaw2()] — with `combine = "replace"`: the upper power
+#'     law takes over from the lower at the breakpoint; with
+#'     `combine = "add"`: it adds to the discharge carried at the
+#'     breakpoint; with `combine = "growing"`: it adds to the lower power
+#'     law, which goes on rising.
+#' }
+#'
+#' By Bayesian inference, with priors from the hydraulic controls (the
+#' BaRatin method, run by BaM through the RBaM package):
+#' \itemize{
+#'   \item [rc_powerlaw_bayes()], [rc_powerlaw2_bayes()] — one and two
+#'     segments. Priors are made with [priors_1seg()], [priors_2seg()], the
+#'     [controls] functions and [elicit()].
 #' }
 #'
 #' @section Variance:
-#' The constructors that take `variance` offer four models of how the
+#' The constructors that take `variance` offer these models of how the
 #' gaugings scatter about the curve. `r lifecycle::badge("experimental")`
 #' This interface may change:
 #' \itemize{
@@ -42,6 +52,11 @@
 #'   \item [var_spec()] — variances supplied by the user, typically from
 #'     reported gauging uncertainties. A new observation's scatter is then
 #'     not identified by the fit, so prediction limits are returned as `NA`.
+#'   \item [var_linear()] — scatter with a constant part and a part
+#'     proportional to the flow, both estimated.
+#'   \item `var_spec()` added to `var_const()`, `var_prop()` or
+#'     `var_linear()` — the gaugings' own uncertainties, plus scatter they
+#'     do not account for, which is estimated.
 #' }
 #' See [variance].
 #'
@@ -52,14 +67,14 @@
 #' come back as `NA` rather than as missing columns, so results from different
 #' approaches stack directly.
 #'
-#' For two-segment curves, [predict.rc_powerlaw_2seg()] takes a `method`. The
+#' For two-segment curves, [predict.rc_powerlaw2()] takes a `method`. The
 #' default, `"delta"`, is fast but unreliable near the breakpoint, where the
 #' mean function is not differentiable; `"boot"` costs a refit per resample
-#' and behaves much better there. See [predict.rc_powerlaw_2seg()] for the detail.
+#' and behaves much better there. See [predict.rc_powerlaw2()] for the detail.
 #'
 #' @section Data:
 #' [thompson] ships with the package and suits the single-segment models. The
-#' two-segment examples prefer the Ardeche at Sauze, `RBaM::SauzeGaugings`,
+#' two-segment examples prefer the Ardeche at Sauze, from [sauze()],
 #' which has a clearer change of control; RBaM is a suggested dependency used
 #' only as a source of that data.
 #'

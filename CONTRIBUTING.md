@@ -50,28 +50,31 @@ agreed before the work starts. Items marked *(to discuss)* are undecided.
 
 **Models**
 
-* Curves with more than two segments, as `rc_powerlaw_pseg()`. The search over
+* Curves with more than two segments, as `rc_powerlawp()`. The search over
   starting breakpoints would need to cover several breakpoints, kept in
   order.
 * More two-segment fits: first, on the log-log scale
-  (`rc_powerlaw_2seg_log()`). *(to discuss)* Fits whose segments are not power
+  (`rc_powerlaw2_log()`). *(to discuss)* Fits whose segments are not power
   laws; hydraulic controls are usually modelled as power laws, so this may
   not be needed.
-* A known offset for each segment in `rc_powerlaw_2seg()`, as
+* A known offset for each segment in `rc_powerlaw2()`, as
   `rc_powerlaw()` and `rc_powerlaw_log()` have.
 * More ways for segments to combine than `combine = "replace"` and `"add"`,
   which multi-segment curves will need. BaRatin describes them with a
   configuration matrix: a row for each range of stage, a column for each
   segment, and a 1 where that segment carries flow in that range, so
-  "replace" is `rbind(c(1, 0), c(0, 1))` and "add" is
-  `rbind(c(1, 0), c(1, 1))`. `combine` could accept such a matrix, keeping
+  "replace" is `rbind(c(1, 0), c(0, 1))` and "growing" is
+  `rbind(c(1, 0), c(1, 1))` ("add" has no matrix). `combine` could accept such a matrix, keeping
   "replace" and "add" as shorthands, but users should never have to write
-  one: common configurations need names. `rc_powerlaw_2seg()` stays as a
+  one: common configurations need names. `rc_powerlaw2()` stays as a
   convenience for two segments. *(to discuss)* How to name the
   configurations; see the design notes.
 * A breakpoint-averaged interval method for two-segment curves, which
   removes the jump in the delta-method band at the breakpoint.
-* *(to discuss)* Bayesian fitting.
+* *(to discuss)* Whether to keep `combine = "add"`, now that `"growing"`
+  is the form BaRatin uses; see the design notes.
+* For the Bayesian fits: a check that the sampler converged, settings for
+  the sampler, more than two segments, and drawing the prior curve.
 
 **Variance**
 
@@ -82,11 +85,8 @@ agreed before the work starts. Items marked *(to discuss)* are undecided.
   `nlme::gnls()`.
 * Further estimated shapes for the scatter, such as an exponential
   (`var_exp()`).
-* *(priority)* An error model that combines each gauging's reported
-  uncertainty with extra scatter estimated from the fit, as BaRatin does
-  (its "remnant error"). This is the usual error model in the field, and
-  would give prediction limits where `var_spec()` cannot. Variance schemes
-  could be combined by adding them, such as `var_prop() + var_spec()`.
+* A measurement uncertainty for a new gauging in `predict()`, to widen
+  the prediction limits of fits with added variance schemes.
 * Variance schemes on the log-log scale, in `rc_powerlaw_log()`.
 
 **Predicting and uncertainty**
@@ -95,7 +95,7 @@ agreed before the work starts. Items marked *(to discuss)* are undecided.
   for their `predict()` methods, as two-segment fits have. Until then they
   have no `method` argument; passing one is an error, as is any argument a
   method does not take.
-* Bootstrap settings (`B`, `seed`, ...) given as an object, like the
+* Bootstrap settings (`B`, ...) given as an object, like the
   variance schemes, rather than passed through `...`.
 * Predicting a distribution: the predictive distribution of discharge at
   each stage, as a probaverse distribution, rather than only limits. The

@@ -2,7 +2,7 @@
 
 #' @rdname predict.rating_curve
 #' @export
-predict.rc_powerlaw_2seg <- function(
+predict.rc_powerlaw2 <- function(
   object,
   ...,
   new_stage = NULL,
@@ -34,6 +34,10 @@ predict.rc_powerlaw_2seg <- function(
       }
     ))
   }
+  if (method == "delta" && has_scatter(object$settings$variance)) {
+    rlang::check_dots_empty()
+    return(scatter_limits(object, new_stage, conflev, predlev, pred_sd))
+  }
   # the work is done by an internal function for each method, which resolves
   # new_stage and checks that ... holds only arguments it takes
   limits_fun <- switch(
@@ -54,16 +58,16 @@ predict.rc_powerlaw_2seg <- function(
 
 #' Delta-method limits for a two-segment fit
 #'
-#' The `method = "delta"` back end of [predict.rc_powerlaw_2seg()]. It
+#' The `method = "delta"` back end of [predict.rc_powerlaw2()]. It
 #' linearises the curve about the estimates, holding the breakpoint fixed, so
 #' the band jumps at the breakpoint. Under `var_const()` and `var_spec()` it
 #' uses [investr::predFit()]; under `var_prop()`, `nlspw_limits()`.
 #'
-#' @param object An `rc_powerlaw_2seg` fit.
+#' @param object An `rc_powerlaw2` fit.
 #' @param ... Must be empty.
 #' @param new_stage,conflev,predlev,pred_sd As in
-#'   [predict.rc_powerlaw_2seg()].
-#' @return A tibble; see [predict.rc_powerlaw_2seg()] for the columns.
+#'   [predict.rc_powerlaw2()].
+#' @return A tibble; see [predict.rc_powerlaw2()] for the columns.
 #' @noRd
 delta_limits_2seg <- function(
   object,
@@ -76,7 +80,7 @@ delta_limits_2seg <- function(
   rlang::check_dots_empty()
   stage <- if (is.null(new_stage)) stage_grid(object) else new_stage
   # NA stages are allowed, and come back as NA rows, by
-  # predict.rc_powerlaw_2seg(); Inf is an error
+  # predict.rc_powerlaw2(); Inf is an error
   checkmate::assert_numeric(
     stage,
     min.len = 1L,

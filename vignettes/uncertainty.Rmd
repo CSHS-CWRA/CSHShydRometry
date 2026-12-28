@@ -348,19 +348,19 @@ approximates the curve by a straight line in its parameters. `predict()`
 offers a second method for every kind of fit, `method = "boot"`, a
 bootstrap: it resamples the gaugings with replacement, refits the curve to
 each resample, and takes the confidence limits from the spread of the
-refitted curves. `B` is the number of resamples and `seed` makes the
-limits reproducible.
+refitted curves. `B` is the number of resamples. The resampling is random,
+so call `set.seed()` first for limits that can be reproduced.
 
 ```{r}
 at <- c(2, 8, 10)
 predict(fit_early, new_stage = at, conflev = 0.95)
+set.seed(1)
 predict(
   fit_early,
   new_stage = at,
   conflev = 0.95,
   method = "boot",
-  B = 500,
-  seed = 1
+  B = 500
 )
 ```
 
@@ -383,12 +383,8 @@ well away from the breakpoint, but the curve has a corner there, and the
 approximation jumps across it. The bootstrap makes no such approximation.
 
 ```{r, eval = has_rbam}
-sauze <- tibble::tibble(
-  stage = RBaM::SauzeGaugings$H,
-  discharge = RBaM::SauzeGaugings$Q,
-  uncertainty_sd = RBaM::SauzeGaugings$uQ
-)
-fit2 <- rc_powerlaw_2seg(
+sauze <- sauze()
+fit2 <- rc_powerlaw2(
   discharge,
   stage,
   data = sauze,
@@ -397,6 +393,7 @@ fit2 <- rc_powerlaw_2seg(
 k <- fit2$curve_parameters$k
 near_k <- seq(k - 0.5, k + 0.5, length.out = 51)
 
+set.seed(1)
 bands <- list(
   "Delta method" = predict(fit2, new_stage = near_k, conflev = 0.95),
   "Bootstrap" = predict(
@@ -404,8 +401,7 @@ bands <- list(
     new_stage = near_k,
     conflev = 0.95,
     method = "boot",
-    B = 200,
-    seed = 1
+    B = 200
   )
 )
 ```
@@ -445,3 +441,45 @@ above the breakpoint, against roughly 97% for the bootstrap.
 The bootstrap costs a full refit per resample, and the refits repeat the
 search over starting breakpoints. So use `"delta"` for a quick look, and
 `"boot"` where the limits near the breakpoint matter.
+
+## Gaugings with known uncertainty
+
+The Sauze gaugings each come with a standard uncertainty. `var_spec()`
+alone uses those for their shape only: it weights the gaugings by them,
+and estimates one overall scale. It cannot say how a new gauging would
+scatter, so it has no prediction limits:
+
+```{r, eval = has_rbam}
+at <- c(0.5, 2, 5)
+predict(fit2, new_stage = at, predlev = 0.95)
+```
+
+Adding a variance scheme to them takes the uncertainties at their word,
+in cubic meters per second, and estimates the scatter they leave
+unexplained: the rating itself moving a little between gaugings, say.
+Here that scatter is taken as proportional to the flow.
+
+```{r, eval = has_rbam}
+fit3 <- rc_powerlaw2(
+  discharge,
+  stage,
+  data = sauze,
+  variance = var_spec(sauze$uncertainty_sd^2) + var_prop()
+)
+fit3$variance
+```
+
+The estimate is the standard deviation of the extra scatter, as a
+constant, `g1`, plus a fraction of the flow, `g2`. A value of zero would
+mean the gaugings scatter no more than their uncertainties say.
+
+```{r, eval = has_rbam}
+fit3$variance$scatter_sd
+predict(fit3, new_stage = at, conflev = 0.95, predlev = 0.95)
+```
+
+These prediction limits are for the discharge a perfect gauging would
+find: the uncertainty of the curve and the extra scatter, without the
+measurement error of the new gauging, which is not known until it is
+made. `var_linear()` estimates both a constant part and a proportional
+part; see `?variance` for how these fits are made.

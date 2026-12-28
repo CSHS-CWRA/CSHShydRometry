@@ -1,3 +1,5 @@
+set.seed(1)
+
 # predict(pred_sd = TRUE): the prediction standard deviation.
 
 fit <- rc_powerlaw(discharge, stage, data = thompson, variance = "prop")
@@ -11,7 +13,7 @@ test_that("pred_sd is the standard deviation behind the prediction limits", {
     rc_powerlaw(discharge, stage, data = thompson, offset = -1.3),
     rc_poly(discharge, stage, data = thompson),
     rc_poly(discharge, stage, data = thompson, variance = "prop"),
-    rc_powerlaw_2seg(
+    rc_powerlaw2(
       discharge,
       stage,
       data = thompson,
@@ -94,7 +96,7 @@ test_that("pred_sd comes back NA for an NA stage", {
 })
 
 test_that("the bootstrap gives its own pred_sd", {
-  two <- rc_powerlaw_2seg(
+  two <- rc_powerlaw2(
     discharge,
     stage,
     data = thompson,
@@ -102,7 +104,8 @@ test_that("the bootstrap gives its own pred_sd", {
     kstart = 2
   )
   boot <- function(...) {
-    predict(two, new_stage = c(1.5, 6), method = "boot", B = 20, seed = 1, ...)
+    set.seed(1)
+    predict(two, new_stage = c(1.5, 6), method = "boot", B = 20, ...)
   }
   out <- boot(predlev = 0.9, pred_sd = TRUE)
   expect_named(out, c("stage", "fit", "pi_lwr", "pi_upr", "pred_sd"))

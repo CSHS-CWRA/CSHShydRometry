@@ -3,7 +3,7 @@
 * First CRAN release.
 
 * Fitting functions are named for the model they fit, such as `rc_powerlaw()`,
-  `rc_powerlaw_log()` and `rc_powerlaw_2seg()`. Their arguments are `discharge`
+  `rc_powerlaw_log()` and `rc_powerlaw2()`. Their arguments are `discharge`
   and `stage` (formerly `q` and `h`), and every argument after those must be
   named.
 
@@ -13,7 +13,7 @@
 * `c`, the offset, can be held at a known value with `offset` in
   `rc_powerlaw()` and `rc_powerlaw_log()`. `rc_log_ols()` is removed.
 
-* `rc_powerlaw_2seg()` uses `combine = "replace"` or `"add"` to say how the
+* `rc_powerlaw2()` uses `combine = "replace"` or `"add"` to say how the
   segments combine above the breakpoint (formerly `config`, `"piecewise"`
   or `"compound"`), and tries several starting breakpoints and keeps the best
   fit.

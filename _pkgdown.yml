@@ -24,7 +24,18 @@ reference:
 
   - title: Fitting a two-segment curve
     contents:
-      - rc_powerlaw_2seg
+      - rc_powerlaw2
+
+  - title: Fitting by Bayesian inference
+    desc: >
+      Power laws fitted with priors from the hydraulic controls, sampled by
+      BaM through the RBaM package.
+    contents:
+      - rc_powerlaw_bayes
+      - install_bam
+      - priors
+      - controls
+      - elicit
 
   - title: Variance
     desc: How the scatter of the gaugings about the curve is modelled.
@@ -53,3 +64,4 @@ reference:
     contents:
       - thompson
       - thompson_full
+      - sauze

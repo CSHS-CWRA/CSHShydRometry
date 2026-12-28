@@ -15,8 +15,10 @@
 #'   breakpoint. `"replace"` (the default): the upper power law takes over
 #'   from the lower one, with its coefficient set so that the two meet at the
 #'   breakpoint. `"add"`: the upper power law adds to the discharge the
-#'   lower one carries at the breakpoint, as when flow spills onto a
-#'   floodplain.
+#'   lower one carries at the breakpoint, which stays as it is at higher
+#'   stages. `"growing"`: both power laws carry flow above the breakpoint,
+#'   the lower one still rising with stage, as when flow spills onto a
+#'   floodplain while the channel goes on carrying more. See Details.
 #' @param kstart Starting value(s) for the breakpoint `k`. `NULL`, the
 #'   default, tries 10 values spread evenly across the search range; a
 #'   numeric vector tries each of its values. See Details.
@@ -32,6 +34,20 @@
 #'   [stats::nls()]).
 #'
 #' @details
+#' With `h` the stage, the curve below the breakpoint `k` is
+#' `a1 (h - c1)^b1` however the segments combine. Above it:
+#'
+#' * `"replace"`: `a2 (h - c2)^b2`, with `a2` set so the segments meet at
+#'   `k`.
+#' * `"add"`: `a1 (k - c1)^b1 + a2 (h - k)^b2`.
+#' * `"growing"`: `a1 (h - c1)^b1 + a2 (h - k)^b2`.
+#'
+#' `"add"` and `"growing"` differ in the lower power law above the
+#' breakpoint: `"add"` holds it at its discharge at `k`, and `"growing"`
+#' lets it rise. Under `"add"` with `b2 > 1`, discharge stops rising with
+#' stage for an instant at the breakpoint. `"growing"` is the form BaRatin
+#' uses for a control that adds to another.
+#'
 #' Fitting proceeds in three steps, the last two repeated for each starting
 #' breakpoint:
 #' \enumerate{
@@ -69,11 +85,11 @@
 #' A single `kstart` makes both the fit and the bootstrap faster, but both
 #' then rest on that one start.
 #'
-#' @return An object of class `c("rc_powerlaw_2seg", "rating_curve")`; see
+#' @return An object of class `c("rc_powerlaw2", "rating_curve")`; see
 #'   [rating_curve] for its contents. `curve_parameters` holds the estimated parameters by
 #'   type, one value per segment: under `"replace"`, `a` has a single value
 #'   because the upper segment's coefficient is fixed by continuity, and under
-#'   `"add"`, `c` has a single value because the upper segment is
+#'   `"add"` and `"growing"`, `c` has a single value because the upper segment is
 #'   measured from `k`. `coef()` gives the same estimates by their model
 #'   names (`a1`, `b1`, `c1`, ...). `kstart_search` is a tibble with a row
 #'   per starting breakpoint tried: the estimated breakpoint `k` it led to and
@@ -86,7 +102,7 @@
 #' @examples
 #' # The Thompson is close to a single control, so its two-segment fit needs
 #' # proportional weights to converge.
-#' fit <- rc_powerlaw_2seg(discharge, stage, data = thompson, variance = "prop")
+#' fit <- rc_powerlaw2(discharge, stage, data = thompson, variance = "prop")
 #' fit
 #' coef(fit)
 #'
@@ -99,27 +115,33 @@
 #' # at Sauze, in the RBaM package, fits however the segments combine, and
 #' # carries a reported uncertainty for every gauging.
 #' if (requireNamespace("RBaM", quietly = TRUE)) {
-#'   sauze <- RBaM::SauzeGaugings
-#'   repl <- rc_powerlaw_2seg(Q, H, data = sauze, kstart = 1)
-#'   add <- rc_powerlaw_2seg(Q, H, data = sauze, combine = "add", kstart = 1)
+#'   sauze <- sauze()
+#'   repl <- rc_powerlaw2(discharge, stage, data = sauze, kstart = 1)
+#'   add <- rc_powerlaw2(
+#'     discharge,
+#'     stage,
+#'     data = sauze,
+#'     combine = "add",
+#'     kstart = 1
+#'   )
 #'   c(replace = repl$curve_parameters[["k"]], add = add$curve_parameters[["k"]])
 #'
 #'   # variances from the reported gauging uncertainties
-#'   rc_powerlaw_2seg(
-#'     Q,
-#'     H,
+#'   rc_powerlaw2(
+#'     discharge,
+#'     stage,
 #'     data = sauze,
-#'     variance = var_spec(sauze$uQ^2),
+#'     variance = var_spec(sauze$uncertainty_sd^2),
 #'     kstart = 1
 #'   )
 #' }
 #' @export
-rc_powerlaw_2seg <- function(
+rc_powerlaw2 <- function(
   discharge,
   stage,
   ...,
   data = NULL,
-  combine = c("replace", "add"),
+  combine = c("replace", "add", "growing"),
   kstart = NULL,
   kfixed = FALSE,
   kbounds = NULL,
@@ -146,8 +168,31 @@ rc_powerlaw_2seg <- function(
   weighting <- resolve_variance(
     variance,
     keep = stats::complete.cases(discharge, stage),
-    fitter = "rc_powerlaw_2seg"
+    fitter = "rc_powerlaw2"
   )
+  if (has_scatter(weighting)) {
+    # Later rounds start from the breakpoint the first round's search
+    # found, not from every starting breakpoint again: the variances
+    # change little from round to round, and the search is the costly part.
+    warm <- function(fit) {
+      if (kfixed) list() else list(kstart = fit$curve_parameters$k)
+    }
+    fit <- fit_with_scatter(
+      rc_powerlaw2,
+      discharge,
+      stage,
+      variance = weighting,
+      settings = list(
+        combine = combine,
+        kstart = kstart,
+        kfixed = kfixed,
+        kbounds = kbounds,
+        control = control
+      ),
+      warm = warm
+    )
+    return(fit)
+  }
   wts_code <- weighting$type
   # the engine fits with weights, the reciprocals of the variances
   wts <- if (weighting$type == "spec") 1 / weighting$values
@@ -214,6 +259,14 @@ rc_powerlaw_2seg <- function(
       a1 * (stage - c1)^b1,
       a1 * (k - c1)^b1 + a2 * (stage - k)^b2
     )
+  } else {
+    # "growing": both power laws carry flow above the breakpoint, the lower
+    # one still rising with stage.
+    modform <- discharge ~ ifelse(
+      stage < k,
+      a1 * (stage - c1)^b1,
+      a1 * (stage - c1)^b1 + a2 * (stage - k)^b2
+    )
   }
 
   if (wts_code == "const") {
@@ -249,7 +302,7 @@ rc_powerlaw_2seg <- function(
       pars_2 <- as.numeric(stats::coefficients(lm_mod))
       a2start <- exp(pars_2[1])
       b2start <- pars_2[2]
-    } else if (combine == "add") {
+    } else {
       if (kstart < c1start) {
         stop("`kstart` is below the starting value of `c1`")
       }
@@ -258,7 +311,8 @@ rc_powerlaw_2seg <- function(
         kstart = kstart,
         a1 = a1start,
         b1 = b1start,
-        c1 = c1start
+        c1 = c1start,
+        growing = combine == "growing"
       )
       a2start <- start_2[["a2"]]
       b2start <- start_2[["b2"]]
@@ -291,7 +345,7 @@ rc_powerlaw_2seg <- function(
         c2 = max(stage),
         k = kupr
       )
-    } else if (combine == "add") {
+    } else {
       start_list <- list(
         a1 = a1start,
         b1 = b1start,
@@ -347,12 +401,11 @@ rc_powerlaw_2seg <- function(
           a2start * (stage - c2start)^b2start
         )
       } else {
-        # combine = "add"
-        yp <- ifelse(
-          stage < kstart,
-          a1start * (stage - c1start)^b1start,
-          a1start * (kstart - c1start)^b1start + a2start * (stage - kstart)^b2start
-        )
+        # "add" holds the lower power law at the breakpoint; "growing"
+        # lets it rise
+        lower_at <- if (combine == "add") pmin(stage, kstart) else stage
+        yp <- a1start * (lower_at - c1start)^b1start +
+          ifelse(stage < kstart, 0, a2start * (stage - kstart)^b2start)
       }
       fit_fun <- function(wts, start) {
         stats::nls(
@@ -458,13 +511,14 @@ rc_powerlaw_2seg <- function(
     rse = mod_sum$sigma,
     model = mod_nls
   )
-  structure(outlist, class = c("rc_powerlaw_2seg", "rating_curve"))
+  structure(outlist, class = c("rc_powerlaw2", "rating_curve"))
 }
 
 
-#' Starting values for the upper power law of the "add" form
+#' Starting values for the upper power law of the "add" and "growing" forms
 #'
-#' Removes the discharge the lower segment carries at the breakpoint, then
+#' Removes the discharge the lower segment carries (at the breakpoint for
+#' "add"; at each gauging's own stage for "growing", with `growing`), then
 #' fits the remaining "excess" discharge against the depth above the
 #' breakpoint, `stage - kstart`, as a straight line on the log-log scale.
 #' Only gaugings strictly above the breakpoint with a positive excess can be
@@ -478,8 +532,9 @@ rc_powerlaw_2seg <- function(
 #' @param a1,b1,c1 Starting values for the lower power law.
 #' @return A list with elements `a2` and `b2`.
 #' @noRd
-add_upper_start <- function(qh2, kstart, a1, b1, c1) {
-  excess <- qh2$discharge - a1 * (kstart - c1)^b1
+add_upper_start <- function(qh2, kstart, a1, b1, c1, growing = FALSE) {
+  lower_at <- if (growing) qh2$stage else kstart
+  excess <- qh2$discharge - a1 * (lower_at - c1)^b1
   usable <- qh2$stage > kstart & excess > 0
   if (sum(usable) < 2) {
     return(list(a2 = a1, b2 = b1))

@@ -61,7 +61,7 @@ test_that("control is passed to nls()", {
     "maximum of 1"
   )
   expect_error(
-    rc_powerlaw_2seg(discharge, stage, data = thompson, variance = "prop",
+    rc_powerlaw2(discharge, stage, data = thompson, variance = "prop",
                 control = list(maxiter = 1)),
     "failed from every starting breakpoint"
   )
@@ -78,7 +78,7 @@ test_that("the old arguments are gone", {
     list(nls_tol = 1e-3), list(nls_maxiter = 5), list(config = "add")
   )) {
     expect_error(
-      do.call(rc_powerlaw_2seg, c(list(thompson$discharge, thompson$stage), old)),
+      do.call(rc_powerlaw2, c(list(thompson$discharge, thompson$stage), old)),
       class = "rlib_error_dots_nonempty"
     )
   }
@@ -118,8 +118,8 @@ test_that("var_power() is for rc_powerlaw() only, and says why", {
     )
   }
   expect_error(
-    rc_powerlaw_2seg(discharge, stage, data = thompson, variance = "power"),
-    "not in `rc_powerlaw_2seg\\(\\)`"
+    rc_powerlaw2(discharge, stage, data = thompson, variance = "power"),
+    "not in `rc_powerlaw2\\(\\)`"
   )
 })
 

@@ -90,3 +90,31 @@
 #' }
 #' @inherit thompson source
 "thompson_full"
+
+#' Gaugings of the Ardèche at Sauze
+#'
+#' The gaugings of the Ardèche River at Sauze-Saint-Martin, France, a
+#' river with a clear change of hydraulic control, used in the
+#' two-segment examples. The data are not part of this package: `sauze()`
+#' takes them from the RBaM package (`RBaM::SauzeGaugings`), which must be
+#' installed, and gives the columns the names used here.
+#'
+#' @return A tibble of 38 gaugings, with columns:
+#' \describe{
+#'   \item{`stage`}{Stage, in meters.}
+#'   \item{`discharge`}{Discharge, in cubic meters per second.}
+#'   \item{`uncertainty_sd`}{The standard uncertainty of the discharge, in
+#'     cubic meters per second.}
+#' }
+#' @source The RBaM package; see `?RBaM::SauzeGaugings`.
+#' @examplesIf requireNamespace("RBaM", quietly = TRUE)
+#' sauze()
+#' @export
+sauze <- function() {
+  rlang::check_installed("RBaM", reason = "for the Sauze gaugings.")
+  tibble::tibble(
+    stage = RBaM::SauzeGaugings$H,
+    discharge = RBaM::SauzeGaugings$Q,
+    uncertainty_sd = RBaM::SauzeGaugings$uQ
+  )
+}

@@ -26,6 +26,26 @@
 #' as the fitted gaugings, with scaled residuals divided by the scatter of
 #' a gauging at that stage, so that they compare with the limits drawn.
 #'
+#' @section Hints:
+#' A residual plot carries a line or two of small text along the bottom,
+#' inside the plot, saying what to look for. Room is left for it below the
+#' points, unless `ylim` is given. It depends on the type of residual and on the fit's variance
+#' scheme. Turn it off with `hint = FALSE`.
+#'
+#' | `what` | Variance scheme | Hint |
+#' |---|---|---|
+#' | `"scaled"` | any | A band of even width about zero supports your variance model. |
+#' | `"difference"` | constant | A megaphone shape suggests a non-constant variance model. |
+#' | `"difference"` | proportional, power or linear, or a fit on the log scale | A megaphone shape is expected under your variance model. |
+#' | `"difference"` | specified variances, alone or in a sum | The spread follows the variances you gave; check the scaled plot. |
+#' | `"percent"` | proportional, or a fit on the log scale | A band of even width about zero is expected under your variance model. |
+#' | `"percent"` | any other | A band of even width about zero suggests a proportional variance model. |
+#'
+#' The scaled residuals are the check of the variance scheme: whatever the
+#' scheme, they should spread evenly. The other two show the scatter in
+#' units that are easier to read, in which an even spread is right only
+#' under some schemes. The plot of the curve has no hint.
+#'
 #' Residuals over time are not drawn, because a fit does not keep the dates
 #' of its gaugings. Plot [residuals()] against the dates, as in the
 #' examples.
@@ -42,6 +62,8 @@
 #'   limits dotted, and a legend says which is which.
 #' @param new_stage,new_discharge The stage and discharge of gaugings the
 #'   curve was not fitted to, to draw as well.
+#' @param hint Whether to write what to look for along the bottom of a
+#'   residual plot; see "Hints".
 #' @return `x`, invisibly. Called to draw the plot.
 #' @examples
 #' fit <- rc_powerlaw(discharge, stage, data = thompson, variance = "prop")
@@ -113,9 +135,11 @@ plot.rating_curve <- function(
   conflev = NULL,
   predlev = NULL,
   new_stage = NULL,
-  new_discharge = NULL
+  new_discharge = NULL,
+  hint = TRUE
 ) {
   what <- rlang::arg_match(what)
+  checkmate::assert_flag(hint)
   if (is.null(new_stage) != is.null(new_discharge)) {
     stop(
       "`new_stage` and `new_discharge` must be given together.",
@@ -204,8 +228,10 @@ plot.rating_curve <- function(
       values <- values[values > 0]
     }
     args[[lim]] <- range(values)
-    if (axis == "y" && !curve && has_legend) {
-      args[[lim]][2] <- args[[lim]][2] + 0.15 * diff(args[[lim]])
+    if (axis == "y" && !curve) {
+      # room for the legend above the points, and the hint below them
+      span <- diff(args[[lim]])
+      args[[lim]] <- args[[lim]] + span * c(-0.15 * hint, 0.15 * has_legend)
     }
   }
   do.call(graphics::plot, c(points, args))
@@ -220,6 +246,7 @@ plot.rating_curve <- function(
     draw("fit", lwd = 2)
   } else {
     graphics::abline(h = 0, col = "grey")
+    if (hint) draw_hint(residual_hint(x, what))
   }
   for (limit in limits) {
     draw(limit, lty = if (startsWith(limit, "ci")) 2 else 3)
@@ -272,6 +299,8 @@ plot.rating_curve <- function(
 #' @param y A rating curve fit.
 #' @param ... Passed to [stats::qqnorm()] for the points, such as `col`,
 #'   `pch` or `main`.
+#' @param hint Whether to write what to look for along the bottom of the
+#'   plot: "Check that the points lie close to the line.".
 #' @return A list with elements `x`, the normal quantiles, and `y`, the
 #'   scaled residuals, invisibly, as [stats::qqnorm()] returns.
 #' @examples
@@ -282,7 +311,8 @@ plot.rating_curve <- function(
 #' qqnorm(rc_powerlaw(discharge, stage, data = thompson))
 #' @importFrom stats qqnorm
 #' @export
-qqnorm.rating_curve <- function(y, ...) {
+qqnorm.rating_curve <- function(y, ..., hint = TRUE) {
+  checkmate::assert_flag(hint)
   args <- list(...)
   if (is.null(args[["ylab"]])) {
     args[["ylab"]] <- "Scaled residual"
@@ -291,6 +321,46 @@ qqnorm.rating_curve <- function(y, ...) {
   out <- do.call(stats::qqnorm, c(list(scaled), args))
   if (!isFALSE(args[["plot.it"]])) {
     graphics::abline(0, 1)
+    if (hint) draw_hint("Check that the points lie close to the line.")
   }
   invisible(out)
+}
+
+
+# What to look for in a residual plot, given the fit's variance scheme.
+residual_hint <- function(x, what) {
+  scheme <- if (inherits(x, "rc_powerlaw_log")) "prop" else x$variance$type
+  even <- "A band of even width about zero"
+  switch(
+    what,
+    scaled = paste(even, "supports your variance model."),
+    difference = if (scheme == "const") {
+      "A megaphone shape suggests a non-constant variance model."
+    } else if (scheme %in% c("spec", "sum")) {
+      "The spread follows the variances you gave; check the scaled plot."
+    } else {
+      "A megaphone shape is expected under your variance model."
+    },
+    percent = if (scheme == "prop") {
+      paste(even, "is expected under your variance model.")
+    } else {
+      paste(even, "suggests a proportional variance model.")
+    }
+  )
+}
+
+
+# Small text inside the plot, along the bottom, wrapped to its width.
+draw_hint <- function(text) {
+  cex <- 0.8
+  across <- 0.9 * graphics::par("pin")[1] /
+    graphics::strwidth("x", units = "inches", cex = cex)
+  graphics::text(
+    graphics::grconvertX(0.5, "npc", "user"),
+    graphics::grconvertY(0.02, "npc", "user"),
+    paste(strwrap(text, width = across), collapse = "\n"),
+    adj = c(0.5, 0),
+    cex = cex,
+    col = "grey30"
+  )
 }

@@ -11,7 +11,7 @@ test_that("a new gauging on a prediction limit has that percentile", {
     rc_powerlaw(discharge, stage, data = thompson, variance = var_power()),
     rc_powerlaw_log(discharge, stage, data = thompson),
     rc_poly(discharge, stage, data = thompson),
-    rc_powerlaw_2seg(
+    rc_powerlaw2(
       discharge,
       stage,
       data = thompson,

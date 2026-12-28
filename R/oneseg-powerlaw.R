@@ -71,6 +71,15 @@ rc_powerlaw <- function(
     fitter = "rc_powerlaw",
     power_ok = TRUE
   )
+  if (has_scatter(weighting)) {
+    return(fit_with_scatter(
+      rc_powerlaw,
+      discharge,
+      stage,
+      variance = weighting,
+      settings = list(offset = offset, control = control)
+    ))
+  }
   # as given, for refitting; `weighting` may gain an estimate below
   wts_given <- weighting
   wts_code <- weighting$type
@@ -261,16 +270,31 @@ rc_powerlaw <- function(
 #' @section Where there are no prediction limits:
 #' Two kinds of fit say nothing about how a new gauging scatters, so their
 #' prediction limits and `pred_sd` are `NA`, with a note: fits with
-#' [var_spec()], whose variances belong to the fitted gaugings, and
-#' [rc_loess()], for which prediction limits are not implemented.
+#' [var_spec()] alone, whose variances belong to the fitted gaugings, and
+#' [rc_loess()], for which prediction limits are not implemented. Adding
+#' scatter to estimate, as in `var_spec(values) + var_prop()`, gives
+#' prediction limits to both; see [variance].
+#'
+#' @section Bayesian fits:
+#' For [rc_powerlaw_bayes()] and [rc_powerlaw2_bayes()] the columns are
+#' the same, and come from the posterior draws kept on the fit. `fit` is
+#' the curve at the posterior mode. `ci_lwr` and `ci_upr` are a credible
+#' interval for the curve: the percentiles, at each stage, of the curves
+#' the draws give. `pi_lwr` and `pi_upr` are percentiles of the posterior
+#' predictive distribution of a gauging, which adds the scatter each draw
+#' estimates to its curve, and `pred_sd` is that distribution's standard
+#' deviation. As with a sum of variance schemes, the scatter of a new
+#' gauging leaves out measurement error. There is no `method` to choose,
+#' and no straight-line approximation or t distribution behind the limits;
+#' they are as good as the draws, of which there are 500 by default.
 #'
 #' @param object A fit from [rc_powerlaw()], [rc_powerlaw_log()],
-#'   [rc_poly()], [rc_loess()] or [rc_powerlaw_2seg()].
+#'   [rc_poly()], [rc_loess()], [rc_powerlaw2()], [rc_powerlaw_bayes()]
+#'   or [rc_powerlaw2_bayes()].
 #' @param ... For `method = "boot"`, its settings:
 #'   \describe{
 #'     \item{`B`}{The number of resamples that must fit successfully
 #'       (default 1000).}
-#'     \item{`seed`}{An optional random seed, for reproducible limits.}
 #'     \item{`max_tries_factor`}{A cap on the attempts, `B *
 #'       max_tries_factor` (default 3), so that the bootstrap ends even if
 #'       many resamples fail.}
@@ -294,7 +318,8 @@ rc_powerlaw <- function(
 #'   to be lognormal about the curve, it is the standard deviation of that
 #'   lognormal distribution. With `method = "boot"`, the curve's part is
 #'   the spread of the refitted curves.
-#' @param method How the limits are computed: `"delta"` (the default), the
+#' @param method For least-squares fits, how the limits are computed:
+#'   `"delta"` (the default), the
 #'   fit's own analytic limits, or `"boot"`, a bootstrap. See "Choosing a
 #'   method" and "The bootstrap".
 #' @return A tibble with the stages (`stage`), the predicted discharges
@@ -319,13 +344,13 @@ rc_powerlaw <- function(
 #' predict(fit, new_stage = c(1, 3, 6), pred_sd = TRUE)
 #'
 #' # bootstrap limits; B is small here to keep the example quick
+#' set.seed(1)
 #' predict(
 #'   fit,
 #'   new_stage = c(1, 3, 6),
 #'   conflev = 0.95,
 #'   method = "boot",
-#'   B = 50,
-#'   seed = 1
+#'   B = 50
 #' )
 #'
 #' # the same call works for every kind of fit
@@ -349,8 +374,8 @@ rc_powerlaw <- function(
 #' # breakpoint, at about 1.85 m. The delta band jumps there, and the
 #' # bootstrap band does not.
 #' if (requireNamespace("RBaM", quietly = TRUE)) {
-#'   sauze <- RBaM::SauzeGaugings
-#'   fit2 <- rc_powerlaw_2seg(Q, H, data = sauze, kstart = 1)
+#'   sauze <- sauze()
+#'   fit2 <- rc_powerlaw2(discharge, stage, data = sauze, kstart = 1)
 #'   hp <- c(1, 1.5, 2, 4)
 #'   predict(fit2, new_stage = hp, conflev = 0.95)
 #'   predict(fit2, new_stage = hp, conflev = 0.95, method = "boot", B = 50)
@@ -400,6 +425,10 @@ predict.rc_powerlaw <- function(
       pred_sd = pred_sd,
       ...
     ))
+  }
+  if (has_scatter(object$settings$variance)) {
+    rlang::check_dots_empty()
+    return(scatter_limits(object, new_stage, conflev, predlev, pred_sd))
   }
   rlang::check_dots_empty()
   predlim <- !is.null(predlev)

@@ -46,6 +46,15 @@ rc_poly <- function(
     keep = stats::complete.cases(discharge, stage),
     fitter = "rc_poly"
   )
+  if (has_scatter(weighting)) {
+    return(fit_with_scatter(
+      rc_poly,
+      discharge,
+      stage,
+      variance = weighting,
+      settings = list(degree = degree)
+    ))
+  }
   wts_code <- weighting$type
   # the engine fits with weights, the reciprocals of the variances
   wts <- if (weighting$type == "spec") 1 / weighting$values
@@ -178,6 +187,10 @@ predict.rc_poly <- function(
       pred_sd = pred_sd,
       ...
     ))
+  }
+  if (has_scatter(object$settings$variance)) {
+    rlang::check_dots_empty()
+    return(scatter_limits(object, new_stage, conflev, predlev, pred_sd))
   }
   rlang::check_dots_empty()
   predlim <- !is.null(predlev)

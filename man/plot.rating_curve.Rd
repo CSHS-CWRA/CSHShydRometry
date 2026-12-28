@@ -11,7 +11,8 @@
   conflev = NULL,
   predlev = NULL,
   new_stage = NULL,
-  new_discharge = NULL
+  new_discharge = NULL,
+  hint = TRUE
 )
 }
 \arguments{
@@ -31,6 +32,9 @@ limits dotted, and a legend says which is which.}
 
 \item{new_stage, new_discharge}{The stage and discharge of gaugings the
 curve was not fitted to, to draw as well.}
+
+\item{hint}{Whether to write what to look for along the bottom of a
+residual plot; see "Hints".}
 }
 \value{
 \code{x}, invisibly. Called to draw the plot.
@@ -62,11 +66,33 @@ filled triangles, to check them against the curve: see "New gaugings" in
 gaugings reach. In a residual plot they are residuals of the same type
 as the fitted gaugings, with scaled residuals divided by the scatter of
 a gauging at that stage, so that they compare with the limits drawn.
+}
+\section{Hints}{
+
+A residual plot carries a line or two of small text along the bottom,
+inside the plot, saying what to look for. Room is left for it below the
+points, unless \code{ylim} is given. It depends on the type of residual and on the fit's variance
+scheme. Turn it off with \code{hint = FALSE}.\tabular{lll}{
+   \code{what} \tab Variance scheme \tab Hint \cr
+   \code{"scaled"} \tab any \tab A band of even width about zero supports your variance model. \cr
+   \code{"difference"} \tab constant \tab A megaphone shape suggests a non-constant variance model. \cr
+   \code{"difference"} \tab proportional, power or linear, or a fit on the log scale \tab A megaphone shape is expected under your variance model. \cr
+   \code{"difference"} \tab specified variances, alone or in a sum \tab The spread follows the variances you gave; check the scaled plot. \cr
+   \code{"percent"} \tab proportional, or a fit on the log scale \tab A band of even width about zero is expected under your variance model. \cr
+   \code{"percent"} \tab any other \tab A band of even width about zero suggests a proportional variance model. \cr
+}
+
+
+The scaled residuals are the check of the variance scheme: whatever the
+scheme, they should spread evenly. The other two show the scatter in
+units that are easier to read, in which an even spread is right only
+under some schemes. The plot of the curve has no hint.
 
 Residuals over time are not drawn, because a fit does not keep the dates
 of its gaugings. Plot \code{\link[=residuals]{residuals()}} against the dates, as in the
 examples.
 }
+
 \examples{
 fit <- rc_powerlaw(discharge, stage, data = thompson, variance = "prop")
 plot(fit)

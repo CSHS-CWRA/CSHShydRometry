@@ -1,3 +1,5 @@
+set.seed(1)
+
 # predict() returns a row for each stage given, NA where the stage is NA.
 
 known <- thompson[!is.na(thompson$uncertainty_pct), ]
@@ -24,14 +26,14 @@ fits <- list(
   poly_spec = fit(rc_poly, variance = spec, data = known),
   loess_none = fit(rc_loess),
   loess_prop = fit(rc_loess, variance = "prop"),
-  twoseg_prop = fit(rc_powerlaw_2seg, kstart = 2, variance = "prop")
+  twoseg_prop = fit(rc_powerlaw2, kstart = 2, variance = "prop")
 )
 # Thompson's two-segment fit converges only with proportional weights; the
 # Ardeche at Sauze, in RBaM, fits under the other schemes
 if (requireNamespace("RBaM", quietly = TRUE)) {
   sauze <- RBaM::SauzeGaugings
-  fits$twoseg_none <- rc_powerlaw_2seg(Q, H, data = sauze, kstart = 1)
-  fits$twoseg_spec <- rc_powerlaw_2seg(
+  fits$twoseg_none <- rc_powerlaw2(Q, H, data = sauze, kstart = 1)
+  fits$twoseg_spec <- rc_powerlaw2(
     Q,
     H,
     data = sauze,
@@ -87,7 +89,8 @@ test_that("stages that are all NA give all NA, in the usual columns", {
 
 test_that("the bootstrap takes NA stages too", {
   boot <- function(stage) {
-    limits(fits$twoseg_prop, stage, method = "boot", B = 20, seed = 1)
+    set.seed(1)
+    limits(fits$twoseg_prop, stage, method = "boot", B = 20)
   }
   out <- boot(c(1.5, NA, 6))
   expect_equal(out[c(1, 3), ], boot(c(1.5, 6)), ignore_attr = TRUE)

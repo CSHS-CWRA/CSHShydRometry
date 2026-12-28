@@ -4,8 +4,9 @@
 #'
 #' How the variance of the gaugings about the curve is modelled. Pass one of
 #' these as the `variance` argument of [rc_powerlaw()], [rc_poly()],
-#' [rc_loess()] or [rc_powerlaw_2seg()]. The fits weight each gauging by the
-#' reciprocal of its variance.
+#' [rc_loess()] or [rc_powerlaw2()], or of the Bayesian fits (see
+#' [rc_powerlaw_bayes()] for which they take). The least-squares fits
+#' weight each gauging by the reciprocal of its variance.
 #'
 #' `r lifecycle::badge("experimental")` The interface for modelling the
 #' scatter is likely to grow, and may change.
@@ -35,9 +36,53 @@
 #'   the residual standard error, which is 1 when the gaugings scatter
 #'   exactly as their variances say. A new gauging has no variance given, so
 #'   prediction limits are returned as `NA`.
+#' * `var_linear()`: the standard deviation is a constant plus a part
+#'   proportional to the flow, `g1 + g2 * flow`, with both estimated. This
+#'   is the "remnant error" of BaRatin. With few gaugings the two parts are
+#'   hard to tell apart, and one of them is often estimated as zero.
 #'
-#' The strings `"const"`, `"prop"` and `"power"` are shorthand for
-#' `var_const()`, `var_prop()` and `var_power()` with their defaults.
+#' The strings `"const"`, `"prop"`, `"power"` and `"linear"` are shorthand
+#' for `var_const()`, `var_prop()`, `var_power()` and `var_linear()` with
+#' their defaults.
+#'
+#' @section Adding schemes:
+#' Where the gaugings come with uncertainties of their own, add
+#' `var_spec()` to `var_const()`, `var_prop()` or `var_linear()`, as in
+#' `var_spec(uncertainty_sd^2) + var_prop()`. The variance of each gauging
+#' is then its own, as given, plus that of scatter the gaugings' own
+#' uncertainties do not account for, which is estimated: for example the
+#' rating shifting a little from one gauging to the next. Use this
+#' whenever the uncertainties of the gaugings are known. `var_spec()` alone
+#' takes the scatter to have the *shape* the uncertainties give and
+#' estimates only its overall size; a sum takes the uncertainties at their
+#' word, and estimates what is left.
+#'
+#' In a sum, the variances given are absolute, not relative: they must be
+#' in the units of discharge squared. Where the gaugings scatter no more
+#' than their uncertainties say, the extra scatter is estimated as zero.
+#'
+#' Unlike `var_spec()` alone, a sum gives prediction limits. They are for
+#' the discharge a perfect gauging would find: they include the estimated
+#' scatter, but no measurement error, which is not known for a gauging yet
+#' to be made.
+#'
+#' @section How estimated scatter is fitted by least squares:
+#' Under `var_linear()` and sums, the weights depend on parameters of the
+#' scatter that are not known, so one weighted fit cannot do. The fit goes
+#' in rounds: fit the curve with the current variances; estimate the
+#' scatter from the residuals, by maximum likelihood taking the curve as
+#' known; recompute the variances; and repeat until the fitted discharges
+#' settle (pseudo-likelihood; Carroll and Ruppert, 1988). The squared
+#' residuals are scaled by `n / (n - p)`, for `n` gaugings and `p` curve
+#' parameters, so that constant scatter with nothing known is estimated by
+#' the usual residual standard error. The estimates are in
+#' `fit$variance$scatter_sd`, as `g1` and `g2`. Limits from `predict()`
+#' treat them as known. A fit takes several times as long as one with
+#' known weights, and the bootstrap of a two-segment curve correspondingly
+#' longer.
+#'
+#' @references Carroll, R. J. and Ruppert, D. (1988). *Transformation and
+#'   weighting in regression*. Chapman and Hall.
 #'
 #' @param values The variances, one per gauging, as a numeric vector: for
 #'   example `sd^2`, where `sd` is the standard uncertainty of each discharge.
@@ -63,6 +108,15 @@
 #' d <- thompson[!is.na(thompson$uncertainty_pct), ]
 #' d$uncertainty_sd <- d$uncertainty_pct / 100 * d$discharge / 2
 #' rc_powerlaw(discharge, stage, data = d, variance = var_spec(d$uncertainty_sd^2))
+#'
+#' # the reported uncertainties, plus scatter they do not account for
+#' fit <- rc_powerlaw(
+#'   discharge,
+#'   stage,
+#'   data = d,
+#'   variance = var_spec(d$uncertainty_sd^2) + var_prop()
+#' )
+#' fit$variance
 #' @name variance
 NULL
 
@@ -125,8 +179,36 @@ print.rc_variance <- function(x, ...) {
         x$exponent
       )
     },
-    spec = sprintf("specified, for %d gaugings", length(x$values))
+    spec = sprintf("specified, for %d gaugings", length(x$values)),
+    linear = ,
+    sum = paste0(
+      if (x$type == "sum") {
+        sprintf("specified, for %d gaugings, plus ", length(x$values))
+      },
+      switch(
+        scatter_shape(x),
+        const = "constant scatter",
+        prop = "scatter with standard deviation proportional to the flow",
+        linear = "scatter with standard deviation linear in the flow"
+      ),
+      if (!is.null(x$scatter_sd)) {
+        sprintf(
+          " (estimated: %.3g + %.3g * flow)",
+          x$scatter_sd[["g1"]],
+          x$scatter_sd[["g2"]]
+        )
+      }
+    )
   )
+  if (x$type %in% c("const", "prop") && !is.null(x$scatter_sd)) {
+    # a Bayesian fit's estimate of the scatter
+    desc <- sprintf(
+      "%s (estimated: %.3g%s)",
+      sub(" \\(.*", "", desc),
+      max(x$scatter_sd),
+      if (x$type == "prop") " * flow" else ""
+    )
+  }
   cat("Variance:", desc, "\n")
   invisible(x)
 }
@@ -185,12 +267,13 @@ resolve_variance <- function(variance, keep, fitter, power_ok = FALSE) {
     variance <- switch(
       rlang::arg_match0(
         variance,
-        c("const", "prop", "power", "spec"),
+        c("const", "prop", "power", "linear", "spec"),
         arg_nm = "variance"
       ),
       const = var_const(),
       prop = var_prop(),
       power = var_power(),
+      linear = var_linear(),
       spec = stop(
         "`variance = \"spec\"` needs the variances: use `var_spec(values)`.",
         call. = FALSE
@@ -199,8 +282,9 @@ resolve_variance <- function(variance, keep, fitter, power_ok = FALSE) {
   }
   if (!inherits(variance, "rc_variance")) {
     stop(
-      "`variance` must be \"const\", \"prop\", \"power\", or made by ",
-      "`var_const()`, `var_prop()`, `var_power()` or `var_spec()`.",
+      "`variance` must be \"const\", \"prop\", \"power\", \"linear\", or ",
+      "made by `var_const()`, `var_prop()`, `var_power()`, `var_linear()` ",
+      "or `var_spec()`.",
       call. = FALSE
     )
   }
@@ -213,7 +297,7 @@ resolve_variance <- function(variance, keep, fitter, power_ok = FALSE) {
       call. = FALSE
     )
   }
-  if (variance$type == "spec") {
+  if (variance$type %in% c("spec", "sum")) {
     checkmate::assert_numeric(
       variance$values,
       len = length(keep),

@@ -94,7 +94,9 @@ changes one line:
 - `rc_powerlaw()`: a power law, fitted on the original scale.
 - `rc_powerlaw_log()`: a power law, fitted on the log-log scale.
 - `rc_poly()`, `rc_loess()`: a polynomial, or a smooth curve.
-- `rc_powerlaw_2seg()`: two power laws joined at a breakpoint (below).
+- `rc_powerlaw2()`: two power laws joined at a breakpoint (below).
+- `rc_powerlaw_bayes()`, `rc_powerlaw2_bayes()`: the same power laws by
+  Bayesian inference, with priors from the hydraulic controls (below).
 
 `predict()` gives back the same columns for every model, so results from
 different models line up:
@@ -121,19 +123,15 @@ predict(fit_poly, new_stage = 3, conflev = 0.95)
 ## Two-segment curves
 
 Where the river’s control changes, say when the water rises out of the
-channel onto a floodplain, one power law is not enough.
-`rc_powerlaw_2seg()` fits two power laws that meet at a breakpoint
-stage, estimated along with them. The Ardèche at Sauze, from the RBaM
-package, is such a river; each of its gaugings comes with a reported
-standard uncertainty, which gives its variance:
+channel onto a floodplain, one power law is not enough. `rc_powerlaw2()`
+fits two power laws that meet at a breakpoint stage, estimated along
+with them. The Ardèche at Sauze, from the RBaM package, is such a river;
+each of its gaugings comes with a reported standard uncertainty, which
+gives its variance:
 
 ``` r
-sauze <- tibble::tibble(
-  stage = RBaM::SauzeGaugings$H,
-  discharge = RBaM::SauzeGaugings$Q,
-  uncertainty_sd = RBaM::SauzeGaugings$uQ
-)
-fit2 <- rc_powerlaw_2seg(
+sauze <- sauze()
+fit2 <- rc_powerlaw2(
   discharge, stage,
   data = sauze,
   variance = var_spec(sauze$uncertainty_sd^2)
@@ -151,6 +149,67 @@ there, so for limits near it, use
 `predict(fit2, conflev = 0.95, method = "boot")`: the default delta
 method is fast, but unreliable at the corner.
 
+## Gaugings with known uncertainty
+
+The Sauze fit above uses the reported uncertainties only for their
+shape: which gaugings to trust more. To take them at their word, and
+estimate the scatter they do not account for, add a variance scheme to
+them:
+
+``` r
+fit3 <- rc_powerlaw2(
+  discharge, stage,
+  data = sauze,
+  variance = var_spec(sauze$uncertainty_sd^2) + var_prop()
+)
+fit3$variance
+#> Variance: specified, for 38 gaugings, plus scatter with standard deviation proportional to the flow (estimated: 0 + 0.0573 * flow)
+```
+
+Such a fit has prediction limits, which `var_spec()` alone does not.
+
+## Bayesian fits
+
+`rc_powerlaw_bayes()` and `rc_powerlaw2_bayes()` fit the same curves by
+Bayesian inference, following the BaRatin method: what you know of the
+river’s hydraulic controls goes in as priors. That helps most where
+gaugings are few or the curve must reach beyond them. The sampling is
+done by BaM, a separate program: install the RBaM package, then run
+`install_bam()` once. Neither is needed for the other fits.
+
+``` r
+set.seed(1)
+priors <- priors_2seg(
+  lower = control_powerlaw(
+    activation = elicit(-1.5, 0, family = "normal"),
+    coefficient = elicit(10, 250, family = "lognormal"),
+    exponent = elicit(1.4, 1.6, family = "normal")
+  ),
+  upper = control_channel_rect(
+    activation = elicit(0, 2, family = "normal")
+  )
+)
+fit_bayes <- rc_powerlaw2_bayes(
+  discharge, stage,
+  data = sauze,
+  priors = priors,
+  variance = var_spec(sauze$uncertainty_sd^2) + var_linear()
+)
+#> Default priors used:
+#>   a2  flat, positive
+#> Give your own where you can; see ?priors.
+predict(fit_bayes, new_stage = c(0, 2, 5), conflev = 0.95)
+#> # A tibble: 3 × 4
+#>   stage    fit ci_lwr ci_upr
+#>   <dbl>  <dbl>  <dbl>  <dbl>
+#> 1     0   11.7   10.1   12.4
+#> 2     2  304.   282.   320. 
+#> 3     5 1575.  1456.  1717.
+```
+
+The message names the prior left to its default. See
+`vignette("bayesian")`.
+
 ## Learn more
 
 The [package website](https://cshs-cwra.github.io/CSHShydRometry/) has
@@ -162,6 +221,8 @@ the full reference and the vignettes:
   assume, where they mislead, and checking new gaugings against a curve.
 - `vignette("screening")`: using the field-visit record to question
   gaugings before fitting.
+- `vignette("bayesian")`: Bayesian fits, and making priors from what is
+  known of the hydraulic controls.
 
 The methods, their assumptions and their limitations are reviewed in a
 companion manuscript, which uses this package for its examples:
@@ -206,16 +267,18 @@ Open-source tools for fitting rating curves are mostly Bayesian:
 | [bdrc](https://CRAN.R-project.org/package=bdrc)                                | R                                   | Bayesian hierarchical power law and generalized power law, with constant or varying scatter       |
 | [ratingcurve](https://github.com/thodson-usgs/ratingcurve) (USGS, provisional) | Python                              | Bayesian segmented power law, with PyMC                                                           |
 
-CSHShydRometry instead fits by least squares, with no priors to specify.
-Its limits come from the delta method or a bootstrap, and it has
-explicit schemes for how the scatter changes with the flow. That makes
-it quick to use, and a classical reference against which to compare the
-Bayesian methods. Beware that notation differs between tools: BaRatin,
-for example, writes the power law as $Q = a(h - b)^c$, swapping the
-roles of $b$ and $c$ used here. For a comparison of methods for
-rating-curve uncertainty, see Kiang et al. (2018), “A comparison of
-methods for streamflow uncertainty estimation”, *Water Resources
-Research*,
+CSHShydRometry fits by least squares first of all, with no priors to
+specify. Its limits come from the delta method or a bootstrap, and it
+has explicit schemes for how the scatter changes with the flow. That
+makes it quick to use, and a classical reference against which to
+compare the Bayesian methods. It also runs the BaRatin method itself,
+through RBaM, with the same interface as its other fits, so the two
+approaches can be compared on the same gaugings. Beware that notation
+differs between tools: BaRatin, for example, writes the power law as
+$Q = a(h - b)^c$, swapping the roles of $b$ and $c$ used here. For a
+comparison of methods for rating-curve uncertainty, see Kiang et
+al. (2018), “A comparison of methods for streamflow uncertainty
+estimation”, *Water Resources Research*,
 [doi:10.1029/2018WR022708](https://doi.org/10.1029/2018WR022708).
 
 ## Citation

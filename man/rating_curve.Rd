@@ -22,7 +22,9 @@ estimates as a flat named vector.}
 user-supplied variances, aligned with \code{gaugings}. Enough to refit.}
 \item{\code{variance}}{For constructors with a \code{variance} argument: the
 variance scheme, with any estimated parameter filled in, such as the
-power estimated under \code{\link[=var_power]{var_power()}} (\code{fit$variance$exponent}).}
+power estimated under \code{\link[=var_power]{var_power()}} (\code{fit$variance$exponent}), or
+the scatter estimated under \code{\link[=var_linear]{var_linear()}}, in a sum of schemes, or
+by a Bayesian fit (\code{fit$variance$scatter_sd}).}
 }
 
 Use \code{\link[=fitted]{fitted()}}, \code{\link[=residuals]{residuals()}}, \code{\link[=coef]{coef()}} and
@@ -42,13 +44,17 @@ freely, but do not write code that relies on them.
 to fit: \code{\link[stats:nls]{stats::nls()}} for most power laws, \code{\link[stats:lm]{stats::lm()}} for
 \code{\link[=rc_poly]{rc_poly()}} and for \code{\link[=rc_powerlaw_log]{rc_powerlaw_log()}} with \code{offset} given,
 \code{\link[nlme:gnls]{nlme::gnls()}} under \code{\link[=var_power]{var_power()}}, and \code{\link[stats:loess]{stats::loess()}} for
-\code{\link[=rc_loess]{rc_loess()}}.}
+\code{\link[=rc_loess]{rc_loess()}}. A Bayesian fit has none: it has \code{draws} instead, which
+is part of the interface.}
 \item{\code{rse}}{The residual standard error: the estimated scatter of the
 gaugings about the curve, on the scale the variance scheme sets. It
 is in the units of discharge under \code{\link[=var_const]{var_const()}}, a fraction of the
 discharge under \code{\link[=var_prop]{var_prop()}}, and on the log scale for
 \code{\link[=rc_powerlaw_log]{rc_powerlaw_log()}}. Under \code{\link[=var_spec]{var_spec()}} it is a scale factor for the
-variances given, 1 when the gaugings scatter exactly as they say.}
+variances given, 1 when the gaugings scatter exactly as they say.
+Where the scatter is estimated beside variances that are known
+(\code{\link[=var_linear]{var_linear()}}, sums of schemes, and Bayesian fits) there is no
+scale left to estimate, and it is 1.}
 \item{\code{weights_used}}{For constructors with a \code{variance} argument, the
 weights the final model was fitted with.}
 \item{\code{irls}}{For constructors with a \code{variance} argument: \code{NULL}, or

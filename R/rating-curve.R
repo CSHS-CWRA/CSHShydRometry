@@ -19,7 +19,9 @@
 #'     user-supplied variances, aligned with `gaugings`. Enough to refit.}
 #'   \item{`variance`}{For constructors with a `variance` argument: the
 #'     variance scheme, with any estimated parameter filled in, such as the
-#'     power estimated under [var_power()] (`fit$variance$exponent`).}
+#'     power estimated under [var_power()] (`fit$variance$exponent`), or
+#'     the scatter estimated under [var_linear()], in a sum of schemes, or
+#'     by a Bayesian fit (`fit$variance$scatter_sd`).}
 #' }
 #'
 #' Use [fitted()], [residuals()], [coef()] and
@@ -38,13 +40,17 @@
 #'     to fit: [stats::nls()] for most power laws, [stats::lm()] for
 #'     [rc_poly()] and for [rc_powerlaw_log()] with `offset` given,
 #'     [nlme::gnls()] under [var_power()], and [stats::loess()] for
-#'     [rc_loess()].}
+#'     [rc_loess()]. A Bayesian fit has none: it has `draws` instead, which
+#'     is part of the interface.}
 #'   \item{`rse`}{The residual standard error: the estimated scatter of the
 #'     gaugings about the curve, on the scale the variance scheme sets. It
 #'     is in the units of discharge under [var_const()], a fraction of the
 #'     discharge under [var_prop()], and on the log scale for
 #'     [rc_powerlaw_log()]. Under [var_spec()] it is a scale factor for the
-#'     variances given, 1 when the gaugings scatter exactly as they say.}
+#'     variances given, 1 when the gaugings scatter exactly as they say.
+#'     Where the scatter is estimated beside variances that are known
+#'     ([var_linear()], sums of schemes, and Bayesian fits) there is no
+#'     scale left to estimate, and it is 1.}
 #'   \item{`weights_used`}{For constructors with a `variance` argument, the
 #'     weights the final model was fitted with.}
 #'   \item{`irls`}{For constructors with a `variance` argument: `NULL`, or
@@ -102,7 +108,7 @@ coef.rating_curve <- function(object, ...) {
 
 #' @rdname coef.rating_curve
 #' @export
-coef.rc_powerlaw_2seg <- function(object, ...) {
+coef.rc_powerlaw2 <- function(object, ...) {
   stats::coef(object$model)
 }
 
@@ -265,6 +271,10 @@ residual_of <- function(
 
 # The degrees of freedom the fit's limits use.
 residual_df <- function(object) {
+  if (inherits(object, "rc_bayes")) {
+    # limits come from the posterior draws, not from a t distribution
+    return(Inf)
+  }
   model <- object$model
   if (inherits(model, "gnls")) {
     return(model$dims$N - model$dims$p)

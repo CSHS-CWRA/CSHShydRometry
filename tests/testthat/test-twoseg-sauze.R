@@ -1,3 +1,5 @@
+set.seed(1)
+
 # Two-segment tests on a river that actually has two controls.
 #
 # The Thompson gaugings shipped with the package are close to a single
@@ -11,7 +13,7 @@ sauze_fit <- function(combine = "replace", variance = "const") {
   if (identical(variance, "spec")) {
     variance <- var_spec(d$uQ^2)
   }
-  rc_powerlaw_2seg(Q, H, data = d, combine = combine, variance = variance, kstart = 1)
+  rc_powerlaw2(Q, H, data = d, combine = combine, variance = variance, kstart = 1)
 }
 
 test_that("both ways of combining the segments fit under every weighting", {
@@ -19,7 +21,7 @@ test_that("both ways of combining the segments fit under every weighting", {
   for (cfg in c("replace", "add")) {
     for (wc in c("const", "prop", "spec")) {
       fit <- sauze_fit(cfg, wc)
-      expect_s3_class(fit, "rc_powerlaw_2seg")
+      expect_s3_class(fit, "rc_powerlaw2")
       expect_s3_class(fit, "rating_curve")
       k <- fit$curve_parameters[["k"]]
       expect_true(
@@ -64,7 +66,7 @@ test_that("the delta band jumps at the breakpoint and the bootstrap does not", {
 
   b <- suppressWarnings(suppressMessages(
     predict(fit, new_stage = hh, conflev = 0.95, method = "boot",
-            B = 150, seed = 1)
+            B = 150)
   ))
   b_ratio <- (b$ci_upr[2] - b$ci_lwr[2]) / (b$ci_upr[1] - b$ci_lwr[1])
 
@@ -80,7 +82,7 @@ test_that("both methods agree on the fitted curve", {
   hp <- c(0.5, 1, 2, 4)
   d <- delta_limits_2seg(fit, new_stage = hp)
   b <- suppressWarnings(
-    boot_limits(fit, new_stage = hp, B = 25, seed = 1)
+    boot_limits(fit, new_stage = hp, B = 25)
   )
   expect_equal(d$fit, b$fit)
 })
