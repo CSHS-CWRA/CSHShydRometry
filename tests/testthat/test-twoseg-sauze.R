@@ -11,9 +11,9 @@ set.seed(1)
 sauze_fit <- function(combine = "replace", variance = "const") {
   d <- RBaM::SauzeGaugings
   if (identical(variance, "spec")) {
-    variance <- var_spec(d$uQ^2)
+    variance <- var_spec(sd = d$uQ)
   }
-  rc_powerlaw2(Q, H, data = d, combine = combine, variance = variance, kstart = 1)
+  rc_powerlaw2(Q, H, data = d, combine = combine, variance = variance, breakpoint_start = 1)
 }
 
 test_that("both ways of combining the segments fit under every weighting", {
@@ -65,8 +65,7 @@ test_that("the delta band jumps at the breakpoint and the bootstrap does not", {
   d_ratio <- (d$ci_upr[2] - d$ci_lwr[2]) / (d$ci_upr[1] - d$ci_lwr[1])
 
   b <- suppressWarnings(suppressMessages(
-    predict(fit, new_stage = hh, conflev = 0.95, method = "boot",
-            B = 150)
+    predict(fit, new_stage = hh, conflev = 0.95, method = method_boot(B = 150))
   ))
   b_ratio <- (b$ci_upr[2] - b$ci_lwr[2]) / (b$ci_upr[1] - b$ci_lwr[1])
 
@@ -82,7 +81,7 @@ test_that("both methods agree on the fitted curve", {
   hp <- c(0.5, 1, 2, 4)
   d <- delta_limits_2seg(fit, new_stage = hp)
   b <- suppressWarnings(
-    boot_limits(fit, new_stage = hp, B = 25)
+    boot_limits(fit, new_stage = hp, settings = method_boot(B = 25))
   )
   expect_equal(d$fit, b$fit)
 })

@@ -11,15 +11,20 @@
 #' `r lifecycle::badge("experimental")` The interface for modelling the
 #' scatter is likely to grow, and may change.
 #'
-#' * `var_const()`: the variance is the same at every flow (ordinary least
-#'   squares).
-#' * `var_prop()`: the standard deviation is proportional to the flow, that
-#'   is, a constant coefficient of variation. The variances, proportional to
+#' * `var_prop()`, the default of every fit: the standard deviation is
+#'   proportional to the flow, that is, a constant coefficient of
+#'   variation. This is how gaugings usually scatter: the uncertainty of a
+#'   measured discharge is close to a percentage of it, so a low flow is
+#'   known far more closely, in cubic metres per second, than a flood.
+#'   The variances, proportional to
 #'   `fitted^2`, depend on the fit itself, so the fit is repeated in rounds:
 #'   fit, recompute the weights from the fitted values, refit, each round
 #'   starting from the previous round's estimates. The rounds stop once no
 #'   fitted discharge changes by more than a fraction `tol` from one round to
 #'   the next, or after `maxiter` rounds, with a warning.
+#' * `var_const()`: the variance is the same at every flow (ordinary least
+#'   squares). The largest flows then decide the curve, and the lowest
+#'   stages can be fitted badly, with limits there as wide as at a flood.
 #' * `var_power()`: the standard deviation is proportional to a power of the
 #'   flow, with the power estimated along with the curve. This adds a
 #'   parameter, so the fit is made by generalised least squares with
@@ -27,28 +32,35 @@
 #'   in [rc_powerlaw()] only: that is a matter of implementation, as the other
 #'   fitting functions are not made with [nlme::gnls()]. The estimate can be
 #'   unstable with few gaugings; compare it with the fit under `var_prop()`.
-#'   The estimated power is kept on the fit, in `fit$variance$exponent`. The
-#'   limits from `predict()` treat it as known, so they leave out the
-#'   uncertainty in the power.
-#' * `var_spec()`: the relative variances of the gaugings are known,
-#'   typically from their reported uncertainties, and given directly. Only
-#'   their relative sizes matter: the fit estimates a common scale factor,
-#'   the residual standard error, which is 1 when the gaugings scatter
-#'   exactly as their variances say. A new gauging has no variance given, so
+#'   The limits from `predict()` treat the estimated power as known, so
+#'   they leave out the uncertainty in it.
+#' * `var_spec()`: the uncertainty of each gauging is known, typically
+#'   as reported with it, and given directly, as a standard deviation
+#'   (`sd = `) or a variance (`var = `). Alone, only the relative sizes
+#'   matter: the fit estimates a common scale factor, the residual
+#'   standard error, which is 1 when the gaugings scatter exactly as
+#'   their uncertainties say. A new gauging has no uncertainty given, so
 #'   prediction limits are returned as `NA`.
 #' * `var_linear()`: the standard deviation is a constant plus a part
-#'   proportional to the flow, `g1 + g2 * flow`, with both estimated. This
-#'   is the "remnant error" of BaRatin. With few gaugings the two parts are
+#'   proportional to the flow, `intercept + scale * flow`, with both
+#'   estimated. This is the "remnant error" of BaRatin. With few gaugings the two parts are
 #'   hard to tell apart, and one of them is often estimated as zero.
 #'
 #' The strings `"const"`, `"prop"`, `"power"` and `"linear"` are shorthand
 #' for `var_const()`, `var_prop()`, `var_power()` and `var_linear()` with
 #' their defaults.
 #'
+#' @section The estimates:
+#' Printing a fit shows what the scheme estimated, named for the standard
+#' deviation it gives a gauging: `sd` under `var_const()`;
+#' `scale * flow` under `var_prop()`; `intercept + scale * flow` under
+#' `var_linear()`; and `scale * flow^power` under `var_power()`. Under
+#' `var_spec()` alone, `scale` multiplies the standard deviations given.
+#'
 #' @section Adding schemes:
 #' Where the gaugings come with uncertainties of their own, add
 #' `var_spec()` to `var_const()`, `var_prop()` or `var_linear()`, as in
-#' `var_spec(uncertainty_sd^2) + var_prop()`. The variance of each gauging
+#' `var_spec(sd = uncertainty_sd) + var_prop()`. The variance of each gauging
 #' is then its own, as given, plus that of scatter the gaugings' own
 #' uncertainties do not account for, which is estimated: for example the
 #' rating shifting a little from one gauging to the next. Use this
@@ -57,8 +69,9 @@
 #' estimates only its overall size; a sum takes the uncertainties at their
 #' word, and estimates what is left.
 #'
-#' In a sum, the variances given are absolute, not relative: they must be
-#' in the units of discharge squared. Where the gaugings scatter no more
+#' In a sum, the uncertainties given are absolute, not relative: `sd`
+#' must be in the units of discharge, and `var` in those units squared.
+#' Where the gaugings scatter no more
 #' than their uncertainties say, the extra scatter is estimated as zero.
 #'
 #' Unlike `var_spec()` alone, a sum gives prediction limits. They are for
@@ -75,48 +88,52 @@
 #' settle (pseudo-likelihood; Carroll and Ruppert, 1988). The squared
 #' residuals are scaled by `n / (n - p)`, for `n` gaugings and `p` curve
 #' parameters, so that constant scatter with nothing known is estimated by
-#' the usual residual standard error. The estimates are in
-#' `fit$variance$scatter_sd`, as `g1` and `g2`. Limits from `predict()`
-#' treat them as known. A fit takes several times as long as one with
+#' the usual residual standard error. Limits from `predict()` treat the
+#' estimates as known. A fit takes several times as long as one with
 #' known weights, and the bootstrap of a two-segment curve correspondingly
 #' longer.
 #'
 #' @references Carroll, R. J. and Ruppert, D. (1988). *Transformation and
 #'   weighting in regression*. Chapman and Hall.
 #'
-#' @param values The variances, one per gauging, as a numeric vector: for
-#'   example `sd^2`, where `sd` is the standard uncertainty of each discharge.
-#'   They are evaluated where `var_spec()` is called, as an ordinary argument,
-#'   not looked up in the fit's `data`; write `sauze$uncertainty_sd^2`, not
-#'   `uncertainty_sd^2`. The variances of gaugings that the fit drops, for a
-#'   missing stage or discharge, are dropped with them.
+#' @param sd,var The uncertainty of each gauging's discharge, as a numeric
+#'   vector with a value for each gauging: its standard deviation as `sd`,
+#'   or its variance as `var`. Give one of them, by name. It is evaluated
+#'   where `var_spec()` is called, as an ordinary argument, not looked up
+#'   in the fit's `data`; write `sauze$uncertainty_sd`, not
+#'   `uncertainty_sd`. A gauging whose value is missing cannot be used:
+#'   see the fitting functions' `na_action`.
+#' @param ... Not used: `sd` and `var` must be named.
 #' @param tol Convergence tolerance: the reweighting stops once no fitted
 #'   discharge changes by more than this fraction from one round to the next.
 #' @param maxiter Maximum number of reweighting rounds.
 #' @return An object of class `"rc_variance"`.
 #' @examples
-#' rc_powerlaw(discharge, stage, data = thompson, variance = var_prop())
+#' # proportional, the default
+#' rc_powerlaw(discharge, stage, data = thompson)
 #'
-#' # the same, with the defaults
-#' rc_powerlaw(discharge, stage, data = thompson, variance = "prop")
+#' # the same variance at every flow
+#' rc_powerlaw(discharge, stage, data = thompson, variance = var_const())
+#'
+#' # the same, by its shorthand
+#' rc_powerlaw(discharge, stage, data = thompson, variance = "const")
 #'
 #' # the power of the flow estimated too
-#' fit <- rc_powerlaw(discharge, stage, data = thompson, variance = var_power())
-#' fit$variance$exponent
+#' rc_powerlaw(discharge, stage, data = thompson, variance = var_power())
 #'
-#' # variances from each gauging's reported uncertainty
+#' # each gauging's reported uncertainty, as a standard deviation
 #' d <- thompson[!is.na(thompson$uncertainty_pct), ]
 #' d$uncertainty_sd <- d$uncertainty_pct / 100 * d$discharge / 2
-#' rc_powerlaw(discharge, stage, data = d, variance = var_spec(d$uncertainty_sd^2))
+#' rc_powerlaw(discharge, stage, data = d, variance = var_spec(sd = d$uncertainty_sd))
 #'
 #' # the reported uncertainties, plus scatter they do not account for
 #' fit <- rc_powerlaw(
 #'   discharge,
 #'   stage,
 #'   data = d,
-#'   variance = var_spec(d$uncertainty_sd^2) + var_prop()
+#'   variance = var_spec(sd = d$uncertainty_sd) + var_prop()
 #' )
-#' fit$variance
+#' fit
 #' @name variance
 NULL
 
@@ -149,8 +166,16 @@ var_power <- function() {
 
 #' @rdname variance
 #' @export
-var_spec <- function(values) {
-  checkmate::assert_numeric(values, min.len = 1L, lower = 0)
+var_spec <- function(..., sd, var) {
+  rlang::check_dots_empty()
+  rlang::check_exclusive(sd, var)
+  values <- if (missing(var)) {
+    checkmate::assert_numeric(sd, min.len = 1L, lower = 0)
+    sd^2
+  } else {
+    checkmate::assert_numeric(var, min.len = 1L, lower = 0)
+    var
+  }
   if (any(values == 0, na.rm = TRUE)) {
     stop("The values of `var_spec()` must be positive.", call. = FALSE)
   }
@@ -275,7 +300,8 @@ resolve_variance <- function(variance, keep, fitter, power_ok = FALSE) {
       power = var_power(),
       linear = var_linear(),
       spec = stop(
-        "`variance = \"spec\"` needs the variances: use `var_spec(values)`.",
+        "`variance = \"spec\"` needs each gauging's uncertainty: use ",
+        "`var_spec(sd = )` or `var_spec(var = )`.",
         call. = FALSE
       )
     )

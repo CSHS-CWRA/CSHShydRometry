@@ -21,7 +21,9 @@ elicit(lower, upper, ..., family, middle = NULL, levels = c(0.05, 0.5, 0.95))
 \code{upper} stand for, as probabilities.}
 }
 \value{
-A prior, as from \code{\link[=prior_normal]{prior_normal()}} or \code{\link[=prior_lognormal]{prior_lognormal()}}.
+A prior, as from \code{\link[=prior_normal]{prior_normal()}} or \code{\link[=prior_lognormal]{prior_lognormal()}}. It
+prints with the percentiles you stated, and the ones it has beneath
+them: the same, unless three were asked of it.
 }
 \description{
 Finds the distribution of a given family whose percentiles are the
@@ -34,9 +36,11 @@ quantities describing a hydraulic control (\link{controls}).
 With \code{lower} and \code{upper} alone, the distribution matches both exactly.
 With \code{middle} as well, three values are asked of a family with two
 parameters, so they cannot all be matched in general: the distribution
-is the one whose three percentiles are closest to the values given, by
-least squares (on the log scale for \code{"lognormal"}), and a message gives
-its percentiles if they are noticeably off. A \code{middle} far from halfway between
+is the one that gives the four intervals the values cut the line into
+probabilities closest to those stated, by maximum likelihood, and a
+message gives its percentiles if they are noticeably off. This favours
+agreement where the probability is: an outer value gives way before
+the middle one does. A \code{middle} far from halfway between
 \code{lower} and \code{upper} suggests a skewed family, such as \code{"lognormal"}.
 }
 \examples{

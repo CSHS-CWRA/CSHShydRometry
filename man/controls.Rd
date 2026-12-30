@@ -2,7 +2,7 @@
 % Please edit documentation in R/controls.R
 \name{controls}
 \alias{controls}
-\alias{control_powerlaw}
+\alias{control_generic}
 \alias{control_weir_rect}
 \alias{control_weir_parabolic}
 \alias{control_weir_vnotch}
@@ -13,7 +13,7 @@
 \alias{print.rc_control}
 \title{Hydraulic controls, for the priors of a Bayesian fit}
 \usage{
-control_powerlaw(
+control_generic(
   activation = prior_flat(),
   coefficient = prior_flat(positive = TRUE),
   exponent = prior_uniform(0, 4)
@@ -22,33 +22,35 @@ control_powerlaw(
 control_weir_rect(
   activation = prior_flat(),
   width = prior_flat(positive = TRUE),
-  coef = prior_normal(0.4, 0.05)
+  discharge_coef = prior_normal(0.4, 0.05)
 )
 
 control_weir_parabolic(
   activation = prior_flat(),
   width = prior_flat(positive = TRUE),
   height = prior_flat(positive = TRUE),
-  coef = prior_normal(0.22, 0.02)
+  discharge_coef = prior_normal(0.22, 0.02)
 )
 
 control_weir_vnotch(
   activation = prior_flat(),
   angle = prior_flat(positive = TRUE),
-  coef = prior_normal(0.31, 0.025)
+  discharge_coef = prior_normal(0.31, 0.025)
 )
 
 control_orifice(
   activation = prior_flat(),
   area = prior_flat(positive = TRUE),
-  coef = prior_normal(0.6, 0.05)
+  discharge_coef = prior_normal(0.6, 0.05)
 )
 
 control_channel_rect(
   activation = prior_flat(),
   width = prior_flat(positive = TRUE),
   slope = prior_flat(positive = TRUE),
-  roughness = prior_flat(positive = TRUE)
+  ...,
+  strickler = prior_flat(positive = TRUE),
+  manning
 )
 
 control_channel_parabolic(
@@ -56,14 +58,18 @@ control_channel_parabolic(
   width = prior_flat(positive = TRUE),
   height = prior_flat(positive = TRUE),
   slope = prior_flat(positive = TRUE),
-  roughness = prior_flat(positive = TRUE)
+  ...,
+  strickler = prior_flat(positive = TRUE),
+  manning
 )
 
 control_channel_triangular(
   activation = prior_flat(),
   angle = prior_flat(positive = TRUE),
   slope = prior_flat(positive = TRUE),
-  roughness = prior_flat(positive = TRUE)
+  ...,
+  strickler = prior_flat(positive = TRUE),
+  manning
 )
 
 \method{print}{rc_control}(x, ...)
@@ -74,33 +80,37 @@ flow. For the lowest control it is the stage of zero flow, \code{c}: the
 crest of a weir, or the mean level of the bed. For an upper control
 it is the breakpoint, \code{k}.}
 
-\item{coefficient, exponent}{For \code{control_powerlaw()}, priors for \code{a}
+\item{coefficient, exponent}{For \code{control_generic()}, priors for \code{a}
 and \code{b} themselves.}
 
 \item{width}{The width of the weir's crest or of the channel, in
 metres. For a parabolic section, its width at \code{height}.}
 
-\item{coef}{The discharge coefficient of the weir or orifice. The
-default is BaRatin's.}
+\item{discharge_coef}{The discharge coefficient of the weir or orifice.
+The default is BaRatin's.}
 
 \item{height}{For a parabolic section, the height above its lowest
 point at which \code{width} is measured, in metres.}
 
 \item{angle}{The opening angle of a V-notch or triangular channel, in
-degrees.}
+degrees. An angle below 10 gives a warning, in case it is in radians.}
 
 \item{area}{The area of the orifice, in square metres.}
 
 \item{slope}{The slope of the channel's bed or of the water surface at
 low flow, as a fraction: 0.001 for 1 m per km.}
 
-\item{roughness}{The Strickler coefficient of the channel, in
-m^(1/3)/s: the reciprocal of Manning's n. Natural channels are
-usually between about 10 and 50; see tables such as Chow's (1959).}
+\item{...}{Not used. In the channel controls, it makes \code{strickler} and
+\code{manning} be given by name.}
+
+\item{strickler, manning}{The roughness of the channel: its Strickler
+coefficient, in m^(1/3)/s, or Manning's n, which is its reciprocal.
+Give one of them, by name. Natural channels usually have a Strickler
+coefficient between about 10 and 50, which is a Manning's n between
+0.02 and 0.1; see tables such as Chow's (1959). A value that could
+only be the other kind is refused.}
 
 \item{x}{A control.}
-
-\item{...}{Ignored.}
 }
 \value{
 An object of class \code{"rc_control"}: a list of the priors for the
@@ -112,32 +122,43 @@ because the flow is governed by a hydraulic control: a weir or other
 section where the flow is critical, or a reach of channel whose
 friction sets the flow. The kind of control gives the exponent \code{b}, and
 its dimensions give the coefficient \code{a}. These functions turn what is
-known of a control into priors for its segment, to be passed to
-\code{\link[=priors_1seg]{priors_1seg()}} or \code{\link[=priors_2seg]{priors_2seg()}}. The formulas, and the default
+known of a control into priors for its segment, to be given to
+\code{\link[=rc_powerlaw_bayes]{rc_powerlaw_bayes()}} as \code{control}, or to \code{\link[=rc_powerlaw2_bayes]{rc_powerlaw2_bayes()}}
+as \code{control_lower} and \code{control_upper}. The formulas, and the default
 values of the exponents and discharge coefficients, are those of
 BaRatin's documentation
 (\url{https://baratin-tools.github.io/en/doc/topics/hydraulic-controls});
 the method is that of Le Coz et al. (2014).
 }
 \details{
+\strong{Units.} The formulas take gravity as 9.81 m/s^2, so a control's
+dimensions must be in metres, and the gaugings it is fitted to must
+have their stage in metres and their discharge in cubic metres per
+second. Angles are in degrees. Elsewhere in the package the units are
+your own.
+
 Describe each quantity by a distribution, most simply with \code{\link[=elicit]{elicit()}},
 or by a single number if it is known exactly. A quantity left at its
 default, \code{prior_flat(positive = TRUE)}, is not known: the coefficient
 then cannot be worked out, and is not known either.\tabular{lll}{
    Control \tab Coefficient \code{a} \tab Exponent \code{b} \cr
-   \code{control_weir_rect()} \tab \verb{coef * sqrt(2 g) * width} \tab 1.5 \cr
-   \code{control_weir_parabolic()} \tab \verb{coef * sqrt(2 g) * width / sqrt(height)} \tab 2 \cr
-   \code{control_weir_vnotch()} \tab \verb{coef * sqrt(2 g) * tan(angle / 2)} \tab 2.5 \cr
-   \code{control_orifice()} \tab \verb{coef * sqrt(2 g) * area} \tab 0.5 \cr
-   \code{control_channel_rect()} \tab \code{roughness * sqrt(slope) * width} \tab 5/3 \cr
-   \code{control_channel_parabolic()} \tab \code{roughness * sqrt(slope) * (2/3)^(5/3) * width / sqrt(height)} \tab 13/6 \cr
-   \code{control_channel_triangular()} \tab \code{roughness * sqrt(slope) * tan(angle / 2) * (sin(angle / 2) / 2)^(2/3)} \tab 8/3 \cr
+   \code{control_weir_rect()} \tab \verb{discharge_coef * sqrt(2 g) * width} \tab 1.5 \cr
+   \code{control_weir_parabolic()} \tab \verb{discharge_coef * sqrt(2 g) * width / sqrt(height)} \tab 2 \cr
+   \code{control_weir_vnotch()} \tab \verb{discharge_coef * sqrt(2 g) * tan(angle / 2)} \tab 2.5 \cr
+   \code{control_orifice()} \tab \verb{discharge_coef * sqrt(2 g) * area} \tab 0.5 \cr
+   \code{control_channel_rect()} \tab \code{strickler * sqrt(slope) * width} \tab 5/3 \cr
+   \code{control_channel_parabolic()} \tab \code{strickler * sqrt(slope) * (2/3)^(5/3) * width / sqrt(height)} \tab 13/6 \cr
+   \code{control_channel_triangular()} \tab \code{strickler * sqrt(slope) * tan(angle / 2) * (sin(angle / 2) / 2)^(2/3)} \tab 8/3 \cr
 }
 
 
-\code{control_powerlaw()} is for a control that is none of these, or about
-which nothing is known: it takes priors for the coefficient and
-exponent themselves.
+With Manning's n in place of the Strickler coefficient, \code{strickler} is
+\code{1 / manning}.
+
+\code{control_generic()} is for a control of no particular kind: one that
+is none of these, or about which nothing is known. It takes priors
+for the coefficient and exponent themselves, and its defaults say as
+little as can be said.
 
 No natural channel is a rectangle. \code{control_channel_rect()} stands for a
 channel much wider than it is deep, whose bed can be taken as level
@@ -168,7 +189,13 @@ control_weir_rect(
 # a channel of unknown slope: the coefficient's prior is flat
 control_channel_rect(
   width = elicit(25, 40, family = "normal"),
-  roughness = elicit(20, 40, family = "normal")
+  strickler = elicit(20, 40, family = "normal")
+)
+
+# the same roughness, as Manning's n
+control_channel_rect(
+  width = elicit(25, 40, family = "normal"),
+  manning = elicit(0.025, 0.05, family = "normal")
 )
 }
 \references{

@@ -9,8 +9,10 @@ rc_powerlaw_log(
   stage,
   ...,
   data = NULL,
+  date = NULL,
+  na_action = c("error", "drop"),
   offset = NULL,
-  control = stats::nls.control(maxiter = 1000, tol = 1e-06)
+  nls_control = stats::nls.control(maxiter = 1000, tol = 1e-06)
 )
 }
 \arguments{
@@ -26,11 +28,21 @@ to be named in full.}
 \item{data}{Optional data frame in which \code{discharge} and \code{stage} are
 evaluated.}
 
+\item{date}{Optionally, the date of each gauging: a vector of dates or
+date-times, or a column of \code{data}. It plays no part in the fit, and
+is kept with the gaugings, so that \code{\link[=plot_time]{plot_time()}} can show residuals
+over time and \link[=plot.rating_curve]{plot()} can colour the gaugings by
+month.}
+
+\item{na_action}{What to do with a gauging whose stage or discharge is
+missing: \code{"error"} (the default) stops, and says how many there are;
+\code{"drop"} fits without them, and says so in a message.}
+
 \item{offset}{The offset, \eqn{c} in the formula: \code{NULL} (the default) to
 estimate it, or a known value, below every gauged stage, to hold it
 fixed.}
 
-\item{control}{Settings for \code{\link[stats:nls]{stats::nls()}}, as from \code{\link[stats:nls.control]{stats::nls.control()}}.
+\item{nls_control}{Settings for \code{\link[stats:nls]{stats::nls()}}, as from \code{\link[stats:nls.control]{stats::nls.control()}}.
 Used only when the offset is estimated.}
 }
 \value{
@@ -80,6 +92,13 @@ one would model the variance of a fit on the original scale, so it is not
 implemented here. Taking logs does not always even out the scatter
 completely, though, and a variance scheme on the log scale could still be
 useful; check the residuals of the fit.
+}
+
+\section{Gaugings of no flow}{
+
+A gauging with a discharge of zero has no logarithm, and is exact on
+this scale: it holds the offset at or above its stage. See "Gaugings
+of no flow" in \code{\link[=rc_powerlaw]{rc_powerlaw()}}.
 }
 
 \examples{

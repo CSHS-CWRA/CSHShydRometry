@@ -42,6 +42,7 @@ Imports:
     tibble
 Suggests:
     knitr,
+    processx,
     RBaM,
     rmarkdown,
     testthat (>= 3.0.0),

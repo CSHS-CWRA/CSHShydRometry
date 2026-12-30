@@ -41,8 +41,8 @@ By Bayesian inference, with priors from the hydraulic controls (the
 BaRatin method, run by BaM through the RBaM package):
 \itemize{
 \item \code{\link[=rc_powerlaw_bayes]{rc_powerlaw_bayes()}}, \code{\link[=rc_powerlaw2_bayes]{rc_powerlaw2_bayes()}} — one and two
-segments. Priors are made with \code{\link[=priors_1seg]{priors_1seg()}}, \code{\link[=priors_2seg]{priors_2seg()}}, the
-\link{controls} functions and \code{\link[=elicit]{elicit()}}.
+segments. Priors are made with the \link{controls} functions, the
+\link{priors} they take, and \code{\link[=elicit]{elicit()}}.
 }
 }
 
@@ -52,8 +52,8 @@ The constructors that take \code{variance} offer these models of how the
 gaugings scatter about the curve. \ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#experimental}{\figure{lifecycle-experimental.svg}{options: alt='[Experimental]'}}}{\strong{[Experimental]}}
 This interface may change:
 \itemize{
+\item \code{\link[=var_prop]{var_prop()}} — scatter proportional to the flow, the default.
 \item \code{\link[=var_const]{var_const()}} — the same scatter at every flow (constant variance).
-\item \code{\link[=var_prop]{var_prop()}} — scatter proportional to the flow.
 \item \code{\link[=var_power]{var_power()}} — scatter proportional to a power of the flow, with
 the power estimated; \code{\link[=rc_powerlaw]{rc_powerlaw()}} only at this time.
 \item \code{\link[=var_spec]{var_spec()}} — variances supplied by the user, typically from

@@ -15,6 +15,33 @@
 \code{x}, invisibly. Called for the printed output.
 }
 \description{
-Every fit carries \code{"rating_curve"} as its second class, so this one method
+Shows everything a fit estimated: the call that made it; the curve,
+with each parameter's estimate and standard error; how the gaugings
+scatter about it, with the scatter's estimated parameters; and how far
+the gaugings depart from the curve, in percent. A Bayesian fit adds
+its priors and whether the sampler settled. There is no \code{summary()}
+method: nothing is held back for one.
+}
+\details{
+The standard errors say how well each parameter is pinned down, not
+how well the curve is: a power law's coefficient, exponent and offset
+can stand in for one another, so each can be uncertain where the curve
+is not. For the curve's uncertainty, use
+\link[=predict.rating_curve]{predict()}. A Bayesian fit shows the
+standard deviation of the posterior in their place.
+
+The last line is the root mean square of the gaugings' departures from
+the curve, as percentages of the fitted discharge: of
+\code{residuals(fit, type = "percent")}. It reads the same for every kind of
+fit.
+
+Every fit carries \code{"rating_curve"} as its last class, so this one method
 covers all of them.
+}
+\examples{
+rc_powerlaw(discharge, stage, data = thompson)
+}
+\seealso{
+\link[=coef.rating_curve]{coef()} and \link[=coef.rating_curve]{vcov()}
+for the numbers printed.
 }

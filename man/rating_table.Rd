@@ -29,8 +29,8 @@ below the lowest gauging and the second above the highest.}
 A tibble with one row per stage, and columns:
 \describe{
 \item{stage}{The stage.}
-\item{discharge}{The discharge on the curve; \code{NaN} below the stage at
-which a power law reaches zero flow.}
+\item{discharge}{The discharge on the curve; zero at or below the
+offset of a power law.}
 \item{ci_lwr, ci_upr, pi_lwr, pi_upr}{Limits, where asked for; see
 \code{\link[=predict]{predict()}}.}
 \item{extrapolated}{\code{TRUE} where the stage is outside the gaugings.}
@@ -54,7 +54,7 @@ the highest gauging the channel may spill onto a floodplain or the
 control may change.
 }
 \examples{
-fit <- rc_powerlaw(discharge, stage, data = thompson, variance = "prop")
+fit <- rc_powerlaw(discharge, stage, data = thompson)
 rating_table(fit, by = 0.01)
 rating_table(fit, n = 10)
 

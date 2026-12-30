@@ -41,9 +41,14 @@ from it at the ends have heavier or lighter tails than a normal
 distribution.
 }
 \examples{
-fit <- rc_powerlaw(discharge, stage, data = thompson, variance = "prop")
+fit <- rc_powerlaw(discharge, stage, data = thompson)
 qqnorm(fit)
 
 # With constant variance, which does not suit these gaugings
-qqnorm(rc_powerlaw(discharge, stage, data = thompson))
+qqnorm(rc_powerlaw(discharge, stage, data = thompson, variance = "const"))
+}
+\seealso{
+\link[=plot.rating_curve]{plot()} for the curve and the residuals
+against stage, \code{\link[=plot_time]{plot_time()}} for the residuals over time, and
+\code{\link[=plot_trace]{plot_trace()}} for the sampler of a Bayesian fit.
 }

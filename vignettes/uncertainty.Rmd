@@ -87,7 +87,12 @@ Now apply that function to see how the widths differ:
 
 ```{r}
 at <- c(1, 8)
-fit_const <- rc_powerlaw(discharge, stage, data = thompson)
+fit_const <- rc_powerlaw(
+  discharge,
+  stage,
+  data = thompson,
+  variance = var_const()
+)
 tibble::tibble(
   stage = at,
   const = pi_widths(fit_const, at = at),
@@ -144,7 +149,7 @@ c(below = p$fit - p$pi_lwr, above = p$pi_upr - p$fit)
 
 The curve itself estimates the geometric mean discharge, which is below the
 arithmetic mean by a factor that grows with the scatter. With scatter of
-about `r round(100 * fit_log$rse)`% here, the difference is small:
+about `r round(sqrt(mean(residuals(fit_log, type = "percent")^2)))`% here, the difference is small:
 
 ```{r}
 fit_log$a_corrected / fit_log$curve_parameters$a
@@ -215,7 +220,8 @@ legend(
 The power law follows the physics of flow through a control, so it is the
 safer guide for modest extrapolation. A polynomial or loess curve has no such
 basis outside the data. None of their limits accounts for the chance that
-the control itself changes at higher stages.
+the control itself changes at higher stages. So `predict()` marks every
+stage outside the gaugings in its last column, `extrapolated`.
 
 ## Checking new gaugings
 
@@ -348,8 +354,9 @@ approximates the curve by a straight line in its parameters. `predict()`
 offers a second method for every kind of fit, `method = "boot"`, a
 bootstrap: it resamples the gaugings with replacement, refits the curve to
 each resample, and takes the confidence limits from the spread of the
-refitted curves. `B` is the number of resamples. The resampling is random,
-so call `set.seed()` first for limits that can be reproduced.
+refitted curves. Its settings go in `method_boot()`, where `B` is the
+number of resamples; `method = "boot"` takes the defaults. The resampling
+is random, so call `set.seed()` first for limits that can be reproduced.
 
 ```{r}
 at <- c(2, 8, 10)
@@ -359,8 +366,7 @@ predict(
   fit_early,
   new_stage = at,
   conflev = 0.95,
-  method = "boot",
-  B = 500
+  method = method_boot(B = 500)
 )
 ```
 
@@ -376,6 +382,24 @@ the variance scheme gives. The bootstrap costs a refit per resample, and
 with only a handful of gaugings the resamples are a coarse picture of the
 sampling variation, so its limits are not automatically the better ones.
 
+With few gaugings there is a second kind of bootstrap,
+`method_boot(type = "parametric")`. It keeps the stage of every gauging
+and draws a new discharge for each from the fitted model, so every
+resample covers the stages the gaugings do. In return it trusts the
+fitted model, variance scheme included, as the delta method does. Where
+that model puts some of a low gauging's scatter below zero, a discharge
+drawn below zero is drawn again: see `?method_boot`.
+
+```{r}
+set.seed(1)
+predict(
+  fit_early,
+  new_stage = at,
+  conflev = 0.95,
+  method = method_boot(B = 500, type = "parametric")
+)
+```
+
 ## Two-segment curves: limits near the breakpoint
 
 The bootstrap matters most for a two-segment curve. The delta method works
@@ -388,7 +412,7 @@ fit2 <- rc_powerlaw2(
   discharge,
   stage,
   data = sauze,
-  variance = var_spec(sauze$uncertainty_sd^2)
+  variance = var_spec(sd = sauze$uncertainty_sd)
 )
 k <- fit2$curve_parameters$k
 near_k <- seq(k - 0.5, k + 0.5, length.out = 51)
@@ -400,8 +424,7 @@ bands <- list(
     fit2,
     new_stage = near_k,
     conflev = 0.95,
-    method = "boot",
-    B = 200
+    method = method_boot(B = 200)
   )
 )
 ```
@@ -464,17 +487,16 @@ fit3 <- rc_powerlaw2(
   discharge,
   stage,
   data = sauze,
-  variance = var_spec(sauze$uncertainty_sd^2) + var_prop()
+  variance = var_spec(sd = sauze$uncertainty_sd) + var_prop()
 )
-fit3$variance
+fit3
 ```
 
-The estimate is the standard deviation of the extra scatter, as a
-constant, `g1`, plus a fraction of the flow, `g2`. A value of zero would
-mean the gaugings scatter no more than their uncertainties say.
+Under "Scatter", `scale` is the standard deviation of the extra
+scatter, as a fraction of the flow. A value of zero would mean the
+gaugings scatter no more than their uncertainties say.
 
 ```{r, eval = has_rbam}
-fit3$variance$scatter_sd
 predict(fit3, new_stage = at, conflev = 0.95, predlev = 0.95)
 ```
 

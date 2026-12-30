@@ -4,10 +4,10 @@ test_that("the shorthand strings match the constructors", {
   a <- rc_powerlaw(discharge, stage, data = thompson, variance = "prop")
   b <- rc_powerlaw(discharge, stage, data = thompson, variance = var_prop())
   expect_equal(coef(a), coef(b))
-  expect_equal(
-    coef(rc_powerlaw(discharge, stage, data = thompson, variance = "const")),
-    coef(rc_powerlaw(discharge, stage, data = thompson))
-  )
+  # proportional is the default
+  expect_equal(coef(a), coef(rc_powerlaw(discharge, stage, data = thompson)))
+  const <- rc_powerlaw(discharge, stage, data = thompson, variance = "const")
+  expect_s3_class(const$variance, "rc_var_const")
 })
 
 test_that("invalid weighting schemes are errors", {
@@ -31,11 +31,11 @@ test_that("the fit records its weighting scheme", {
 test_that("weighting schemes print what they are", {
   expect_output(print(var_const()), "const")
   expect_output(print(var_prop(maxiter = 20)), "maxiter = 20")
-  expect_output(print(var_spec(c(1, 2, 3))), "for 3 gaugings")
+  expect_output(print(var_spec(var = c(1, 2, 3))), "for 3 gaugings")
   d <- thompson[!is.na(thompson$uncertainty_pct), ]
   d$uncertainty_sd <- d$uncertainty_pct / 100 * d$discharge / 2
   fit <- rc_powerlaw(discharge, stage, data = d,
-                variance = var_spec(d$uncertainty_sd^2))
+                variance = var_spec(sd = d$uncertainty_sd))
   expect_output(print(fit$settings$variance), "for 19 gaugings")
 })
 
@@ -43,30 +43,32 @@ test_that("loess reweights proportionally in rounds, like the other fits", {
   fit <- rc_loess(discharge, stage, data = thompson, variance = "prop")
   expect_true(fit$irls$converged)
   expect_gt(fit$irls$iterations, 1L)
-  expect_null(rc_loess(discharge, stage, data = thompson)$irls)
+  expect_null(
+    rc_loess(discharge, stage, data = thompson, variance = "const")$irls
+  )
   expect_warning(
     rc_loess(discharge, stage, data = thompson, variance = var_prop(maxiter = 1)),
     "did not converge"
   )
 })
 
-test_that("control is passed to nls()", {
+test_that("nls_control is passed to nls()", {
   tight <- stats::nls.control(maxiter = 1)
   expect_error(
-    rc_powerlaw(discharge, stage, data = thompson, control = tight),
+    rc_powerlaw(discharge, stage, data = thompson, nls_control = tight),
     "maximum of 1"
   )
   expect_error(
-    rc_powerlaw_log(discharge, stage, data = thompson, control = tight),
+    rc_powerlaw_log(discharge, stage, data = thompson, nls_control = tight),
     "maximum of 1"
   )
   expect_error(
     rc_powerlaw2(discharge, stage, data = thompson, variance = "prop",
-                control = list(maxiter = 1)),
+                nls_control = list(maxiter = 1)),
     "failed from every starting breakpoint"
   )
   expect_error(
-    rc_powerlaw(discharge, stage, data = thompson, control = list(1)),
+    rc_powerlaw(discharge, stage, data = thompson, nls_control = list(1)),
     "names"
   )
 })
@@ -106,7 +108,7 @@ test_that("var_power() estimates the power with nlme::gnls()", {
   expect_equal(coef(rc_powerlaw(discharge, stage, data = thompson, variance = "power")),
                coef(fit))
   p <- predict(fit, new_stage = c(1, 3), conflev = 0.95, predlev = 0.95)
-  expect_named(p, c("stage", "fit", "ci_lwr", "ci_upr", "pi_lwr", "pi_upr"))
+  expect_named(p, c("stage", "fit", "ci_lwr", "ci_upr", "pi_lwr", "pi_upr", "extrapolated"))
   expect_true(all(p$pi_lwr < p$ci_lwr & p$ci_upr < p$pi_upr))
 })
 
@@ -157,7 +159,7 @@ test_that("var_power() limits at a power of 1 match those under var_prop()", {
   expect_equal(
     gnls_limits(ref, data.frame(stage = at), pars = as.list(coef(ref)), power = 1, conflev = 0.9,
                 predlev = 0.9),
-    predict(prop, new_stage = at, conflev = 0.9, predlev = 0.9),
+    predict(prop, at, conflev = 0.9, predlev = 0.9)[1:6],
     tolerance = 1e-5
   )
 })

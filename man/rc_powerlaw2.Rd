@@ -9,12 +9,15 @@ rc_powerlaw2(
   stage,
   ...,
   data = NULL,
+  date = NULL,
+  na_action = c("error", "drop"),
   combine = c("replace", "add", "growing"),
-  kstart = NULL,
-  kfixed = FALSE,
-  kbounds = NULL,
-  variance = var_const(),
-  control = stats::nls.control(maxiter = 1000)
+  breakpoint = NULL,
+  breakpoint_range = NULL,
+  breakpoint_start = NULL,
+  variance = var_prop(),
+  offset = NULL,
+  nls_control = stats::nls.control(maxiter = 1000)
 )
 }
 \arguments{
@@ -31,6 +34,17 @@ positional mistakes.}
 \item{data}{Optional data frame in which \code{discharge} and \code{stage} are
 evaluated.}
 
+\item{date}{Optionally, the date of each gauging: a vector of dates or
+date-times, or a column of \code{data}. It plays no part in the fit, and
+is kept with the gaugings, so that \code{\link[=plot_time]{plot_time()}} can show residuals
+over time and \link[=plot.rating_curve]{plot()} can colour the gaugings by
+month.}
+
+\item{na_action}{What to do with a gauging whose stage or discharge is
+missing, or whose variance is, under \code{\link[=var_spec]{var_spec()}}: \code{"error"} (the
+default) stops, and says how many there are; \code{"drop"} fits without
+them, and says so in a message.}
+
 \item{combine}{How the two segments combine above the
 breakpoint. \code{"replace"} (the default): the upper power law takes over
 from the lower one, with its coefficient set so that the two meet at the
@@ -40,34 +54,47 @@ stages. \code{"growing"}: both power laws carry flow above the breakpoint,
 the lower one still rising with stage, as when flow spills onto a
 floodplain while the channel goes on carrying more. See Details.}
 
-\item{kstart}{Starting value(s) for the breakpoint \code{k}. \code{NULL}, the
-default, tries 10 values spread evenly across the search range; a
-numeric vector tries each of its values. See Details.}
+\item{breakpoint}{A stage to hold the breakpoint \code{k} at. \code{NULL}, the
+default, estimates it, and then the next two arguments say where to
+look. Neither can be given with \code{breakpoint}.}
 
-\item{kfixed}{If \code{TRUE}, hold the breakpoint \code{k} fixed at \code{kstart}.}
+\item{breakpoint_range}{The lowest and the highest stage the estimated
+breakpoint may take. \code{NULL}, the default, keeps at least three
+gaugings in each segment.}
 
-\item{kbounds}{Lower and upper bounds for \code{k}, or \code{NULL} to keep at least
-three gaugings in each segment.}
+\item{breakpoint_start}{The stage to start looking for the breakpoint
+from, or several, each tried in turn. \code{NULL}, the default, tries 10
+spread evenly across the range. See Details.}
 
 \item{variance}{\ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#experimental}{\figure{lifecycle-experimental.svg}{options: alt='[Experimental]'}}}{\strong{[Experimental]}} How the variance of
-the gaugings about the curve is modelled: \code{var_const()} (or \code{"const"}, the default), \code{var_prop()} (or
-\code{"prop"}), or \code{var_spec()} with the variances. See \link{variance}.}
+the gaugings about the curve is modelled: \code{var_prop()} (or \code{"prop"},
+the default), \code{var_const()} (or \code{"const"}), or \code{var_spec()} with
+each gauging's uncertainty. See \link{variance}.}
 
-\item{control}{Settings for \code{\link[stats:nls]{stats::nls()}}, as from \code{\link[stats:nls.control]{stats::nls.control()}}.
+\item{offset}{The offset of the lower segment, \code{c1} in Details: the
+stage at which the flow would stop. \code{NULL} (the default) estimates it;
+a known value, below every gauged stage with flow, holds it fixed.}
+
+\item{nls_control}{Settings for \code{\link[stats:nls]{stats::nls()}}, as from \code{\link[stats:nls.control]{stats::nls.control()}}.
 The fit uses the \code{"port"} algorithm, which ignores \code{tol}; its own
 settings, such as \code{rel.tol}, can be added to the list (see
 \code{\link[stats:nls]{stats::nls()}}).}
 }
 \value{
 An object of class \code{c("rc_powerlaw2", "rating_curve")}; see
-\link{rating_curve} for its contents. \code{curve_parameters} holds the estimated parameters by
-type, one value per segment: under \code{"replace"}, \code{a} has a single value
-because the upper segment's coefficient is fixed by continuity, and under
-\code{"add"} and \code{"growing"}, \code{c} has a single value because the upper segment is
-measured from \code{k}. \code{coef()} gives the same estimates by their model
-names (\code{a1}, \code{b1}, \code{c1}, ...). \code{kstart_search} is a tibble with a row
-per starting breakpoint tried: the estimated breakpoint \code{k} it led to and
-the \code{loss} of that fit (see Details), both \code{NA} where the fit failed.
+\link{rating_curve} for its contents. \code{curve_parameters} holds the
+parameters by type, one value per segment. One of them is not
+estimated but follows from the others: under \code{"replace"}, \code{a2}, the
+value at which the segments meet at the breakpoint, and under \code{"add"}
+and \code{"growing"}, \code{c2}, which is \code{k}, since the upper segment is
+measured from the breakpoint. \code{coef()} gives the same values by their
+model names (\code{a1}, \code{b1}, \code{c1}, ...), and printing the fit shows them
+with their standard errors. That one has none, and nor has the
+breakpoint \code{k}: the curve has a corner there, and the approximation
+behind the standard errors does not hold for it. \code{breakpoint_search} is a tibble with
+a row per starting breakpoint tried, \code{start}: the estimated breakpoint
+\code{k} it led to and the \code{loss} of that fit (see Details), both \code{NA}
+where the fit failed.
 }
 \description{
 Fit two-segment power-law rating curve using nls on untransformed data
@@ -91,7 +118,7 @@ uses for a control that adds to another.
 Fitting proceeds in three steps, the last two repeated for each starting
 breakpoint:
 \enumerate{
-\item Choose the breakpoint search range (from \code{kbounds}, or a default
+\item Choose the breakpoint search range (from \code{breakpoint_range}, or a default
 that leaves at least three gaugings in each segment) and the
 starting breakpoints to try.
 \item Derive starting values for the segment parameters by splitting the
@@ -115,25 +142,33 @@ expect: the reweighting does not minimise the sum of squared relative
 residuals, but settles where the Gamma quasi-likelihood is maximised, so
 the loss is \code{sum(discharge / fitted + log(fitted))}. See Wedderburn (1974)
 for quasi-likelihood. Under \code{\link[=var_prop]{var_prop()}}, fits whose reweighting converged
-are preferred. What each start led to is recorded in \code{kstart_search}.
+are preferred. What each start led to is recorded in \code{breakpoint_search}.
 
 Each start costs a full fit, and the bootstrap (\code{predict(method = "boot")})
 repeats the same search for every resample. That is deliberate: a resample's best fit is
 often found from a different start than the original's, so starting the
 resamples only from the original estimate, or only from the optima the
 original search found, would understate the uncertainty in the breakpoint.
-A single \code{kstart} makes both the fit and the bootstrap faster, but both
+A single \code{breakpoint_start} makes both the fit and the bootstrap faster, but both
 then rest on that one start.
 }
+\section{Gaugings of no flow}{
+
+A gauging with a discharge of zero is used as \code{\link[=rc_powerlaw]{rc_powerlaw()}} uses it;
+see "Gaugings of no flow" there. Under \code{\link[=var_prop]{var_prop()}} it is exact, and
+keeps the lower segment's offset, \code{c1}, at or above its stage. Under
+the other variance schemes it is a gauging like any other.
+}
+
 \examples{
 # The Thompson is close to a single control, so its two-segment fit needs
 # proportional weights to converge.
-fit <- rc_powerlaw2(discharge, stage, data = thompson, variance = "prop")
+fit <- rc_powerlaw2(discharge, stage, data = thompson)
 fit
 coef(fit)
 
 # what each starting breakpoint led to
-fit$kstart_search
+fit$breakpoint_search
 
 predict(fit, new_stage = c(1, 3, 6), conflev = 0.95)
 
@@ -142,24 +177,32 @@ predict(fit, new_stage = c(1, 3, 6), conflev = 0.95)
 # carries a reported uncertainty for every gauging.
 if (requireNamespace("RBaM", quietly = TRUE)) {
   sauze <- sauze()
-  repl <- rc_powerlaw2(discharge, stage, data = sauze, kstart = 1)
+  repl <- rc_powerlaw2(
+    discharge,
+    stage,
+    data = sauze,
+    breakpoint_start = 1
+  )
   add <- rc_powerlaw2(
     discharge,
     stage,
     data = sauze,
     combine = "add",
-    kstart = 1
+    breakpoint_start = 1
   )
   c(replace = repl$curve_parameters[["k"]], add = add$curve_parameters[["k"]])
 
-  # variances from the reported gauging uncertainties
+  # the reported uncertainty of each gauging
   rc_powerlaw2(
     discharge,
     stage,
     data = sauze,
-    variance = var_spec(sauze$uncertainty_sd^2),
-    kstart = 1
+    variance = var_spec(sd = sauze$uncertainty_sd),
+    breakpoint_start = 1
   )
+
+  # the breakpoint held at a stage
+  rc_powerlaw2(discharge, stage, data = sauze, breakpoint = 1.6)
 }
 }
 \references{

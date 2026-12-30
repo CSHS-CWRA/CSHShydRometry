@@ -67,31 +67,27 @@ priors for each. They are written here with `prior_uniform()`,
 zero flow for the lower one, and the breakpoint for the upper one.
 
 ```{r}
-priors <- priors_2seg(
-  lower = control_powerlaw(
-    activation = prior_uniform(-1.5, 0),
-    coefficient = prior_lognormal(log(50), 1),
-    exponent = prior_normal(1.5, 0.05)
-  ),
-  upper = control_powerlaw(
-    activation = prior_normal(1, 1),
-    coefficient = prior_lognormal(log(100), 1),
-    exponent = prior_normal(1.67, 0.05)
-  )
+riffle <- control_generic(
+  activation = prior_uniform(-1.5, 0),
+  coefficient = prior_lognormal(log(50), 1),
+  exponent = prior_normal(1.5, 0.05)
 )
-priors
+channel <- control_generic(
+  activation = prior_normal(1, 1),
+  coefficient = prior_lognormal(log(100), 1),
+  exponent = prior_normal(1.67, 0.05)
+)
+channel
 ```
 
-The priors are a list named by parameter, so one can be changed, or the
-whole list written by hand:
-
-```{r}
-priors$b2 <- prior_normal(1.67, 0.025)
-```
+`control_generic()` is the control of no particular kind: it takes the
+priors of a power law's three parameters as they are. The other
+`control_*()` functions work them out from a weir's or a channel's
+dimensions, as shown further on.
 
 ## What the pieces are
 
-Three kinds of object are involved, one inside the next.
+Two kinds of object are involved, one inside the other.
 
 **A prior** is the belief about one parameter. It is one of three things:
 
@@ -119,23 +115,17 @@ is a list of three priors, for what a power law has: the stage at which
 it starts to act, its coefficient and its exponent.
 
 ```{r}
-riffle <- control_weir_rect(activation = -0.4, width = width)
-class(riffle)
-names(riffle)
-riffle$coefficient
+weir <- control_weir_rect(activation = -0.4, width = width)
+class(weir)
+names(weir)
+weir$coefficient
 ```
 
-**A set of priors**, from `priors_1seg()` or `priors_2seg()`, is what a
-fitting function takes: a list of priors, named as `coef()` names the
-parameters. The functions only move each control's three priors to the
-right names, so a plain named list does as well, and need not be
-complete.
-
-```{r}
-class(priors)
-names(priors)
-list(b1 = 1.5, k = prior_uniform(0.5, 1.5))
-```
+A fitting function takes a control for each segment: `control` for
+one segment, and `control_lower` and `control_upper` for two. The scatter of
+the gaugings has priors as well. They are flat over the positive
+numbers, so nothing is assumed of how much the gaugings scatter, and the
+fit lists them with the others in `fit$priors`.
 
 ## Fitting
 
@@ -150,23 +140,24 @@ fit <- rc_powerlaw2_bayes(
   discharge,
   stage,
   data = sauze,
-  priors = priors,
-  variance = var_spec(sauze$uncertainty_sd^2) + var_linear()
+  variance = var_spec(sd = sauze$uncertainty_sd) + var_linear(),
+  control_lower = riffle,
+  control_upper = channel
 )
-coef(fit)
-fit$variance
+fit
 ```
 
-The estimates are those of the most probable set of parameters sampled.
+The estimates are those of the most probable set of parameters sampled,
+and beside each is the standard deviation of its posterior. The priors
+and the sampler's checks follow; more on those below. A fit takes a few
+seconds, and shows a progress bar meanwhile. The sampler is run four
+times: side by side if the processx package is installed, and one after
+another if not, which takes about four times as long.
+
 The fit works like any other:
 
 ```{r, eval = has_bam}
-predict(
-  fit,
-  new_stage = c(0, 2, 5),
-  conflev = 0.95,
-  predlev = 0.95
-)
+predict(fit, c(0, 2, 5), conflev = 0.95, predlev = 0.95)
 plot(fit, conflev = 0.95, predlev = 0.95)
 ```
 
@@ -177,22 +168,47 @@ prediction limits add the estimated scatter of a gauging about the curve.
 ## Checking the sampler
 
 BaM explores the parameters by Markov chain Monte Carlo, and what it
-returns is a sample of them, kept in `fit$draws`: 500 sets of parameters
-unless `n_draws` asks for more, in the order they were sampled.
+returns is a sample of them, kept in `fit$draws`: 250 sets of parameters
+from each of four runs, 1000 in all, unless `n_draws` asks for more, in
+the order they were sampled.
 
 ```{r, eval = has_bam}
 fit$draws
 ```
 
-Nothing checks that the sampler found its way, so look. Each parameter
-should wander about a steady level, with no drift from start to end:
+A sample is only as good as the sampling, and the sampling can fail: a
+sampler still finding its way when it stops describes where it happened
+to go, not the curve. So every fit runs the sampler four times, the
+`chain` above, and checks that the runs agree. The checks are kept in
+the fit:
 
-```{r, eval = has_bam, fig.height = 3}
-plot(fit$draws$k, type = "l", xlab = "Draw", ylab = "Breakpoint, k (m)")
+```{r, eval = has_bam}
+fit$diagnostics
 ```
 
-A drifting or stuck trace usually means priors too vague for the curve
-being asked for, most often for the breakpoint.
+`rhat` compares the runs, and is 1 when they agree. `ess`, the effective
+sample size, is the number of independent draws the sample is worth,
+since each draw resembles the one before it. A fit wants every `rhat`
+below 1.05 and every `ess` at least 100, as here. Otherwise it warns,
+and names the parameters at fault:
+
+> The sampler has not settled: its separate runs disagree about `a`,
+> `b`, `c`. Do not rely on the estimates or the limits.
+
+Take the warning at its word. `plot_trace()` shows what the sampler did,
+with a panel for each parameter and a colour for each run:
+
+```{r, eval = has_bam, fig.height = 6}
+plot_trace(fit)
+```
+
+A sampler that settled gives a fuzzy caterpillar in every panel: each
+line oscillates quickly about one constant value, and the colours lie
+over one another. A line that drifts, that stays at one value for long
+stretches, or that keeps apart from the others has not settled. The
+usual cause is priors that say too little for the curve asked of them,
+and the cure is to say what is known of the controls, as in the next
+section. Raising `n_draws` helps as well, slowly.
 
 ## Priors from the hydraulics
 
@@ -207,7 +223,9 @@ The dimensions below are made up, to show the functions; they are not a
 survey of the Ardèche. Suppose the riffle is 8 to 14 m wide, with its
 crest between 0.6 m below and 0.2 m below the gauge's zero, and that the
 channel takes over somewhere between 0.5 and 1.5 m, is 60 to 90 m wide,
-drops 0.5 to 2 m per kilometre, and has a Strickler roughness of 20 to 35.
+drops 0.5 to 2 m per kilometre, and has a Strickler roughness of 20 to
+35. (Manning's n is given as `manning = ` instead.) The controls work in
+metres and cubic metres per second, and angles are in degrees.
 
 ```{r}
 riffle <- control_weir_rect(
@@ -218,9 +236,9 @@ channel <- control_channel_rect(
   activation = elicit(0.5, 1.5, family = "normal"),
   width = elicit(60, 90, family = "normal"),
   slope = elicit(0.0005, 0.002, family = "normal"),
-  roughness = elicit(20, 35, family = "normal")
+  strickler = elicit(20, 35, family = "normal")
 )
-priors_2seg(lower = riffle, upper = channel)
+channel
 ```
 
 No natural channel is a rectangle: `control_channel_rect()` stands for a
@@ -242,34 +260,30 @@ control_channel_rect(
 
 The defaults say as little: a flat prior for the offset and the
 breakpoint, a flat one over the positive numbers for the coefficient,
-and a uniform one from 0 to 4 for the exponent. They are the defaults of
-`control_powerlaw()`'s arguments. The fit names the parameters left at
-them, in a message. A fit with every prior at its default is the
-Bayesian counterpart of the least-squares fit:
+and a uniform one from 0 to 4 for the exponent. They are the defaults
+of `control_generic()`'s arguments, and the fit names the parameters
+left at them, in a message.
 
-```{r, eval = has_bam}
-fit_vague <- rc_powerlaw_bayes(
-  discharge,
-  stage,
-  data = thompson,
-  variance = "prop"
-)
-fit_ls <- rc_powerlaw(
-  discharge,
-  stage,
-  data = thompson,
-  variance = "prop"
-)
-rbind(bayes = coef(fit_vague), least_squares = coef(fit_ls))
-```
+Leaving every prior at its default asks the gaugings for everything, as
+least squares does, and the most probable curve is then close to the
+least-squares one. But the sampler seldom settles on so little. A power
+law's coefficient, exponent and offset can stand in for one another, so
+a great many combinations fit the gaugings nearly as well, and the
+sampler is slow to cover them. On the Thompson gaugings, a fit with the
+default priors warns that the sampler has not settled, and sampling for
+twice as long does not cure it. Where the gaugings are all there is,
+fit by least squares, with `rc_powerlaw()`. A Bayesian fit earns its
+keep when there is something to say about the controls, which is why
+the fitting functions have no default control: to fit with nothing
+known, `control = control_generic()` has to be written out.
 
-A flat prior on the breakpoint needs care. It holds only where the
-gaugings locate the breakpoint; with few gaugings, or none near the
-change of control, nothing stops the sampler carrying it off beyond
-them, and the fit warns. A prior with limits, such as
-`prior_uniform(0.5, 3)` from the height of the banks, has no such
-trouble, and lets the breakpoint lie beyond the gaugings where that is
-what you know.
+One prior cannot be left out: the breakpoint's, which is the
+`activation` of `control_upper`. Under a flat prior, nothing holds a
+breakpoint that the gaugings do not locate, and the sampler can carry it
+off beyond them, so `rc_powerlaw2_bayes()` stops and asks for one. Any
+prior with limits will do, such as `prior_uniform(0.5, 3)` from the
+height of the banks, and it lets the breakpoint lie beyond the gaugings
+where that is what you know.
 
 ## Notation
 

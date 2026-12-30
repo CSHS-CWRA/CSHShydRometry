@@ -14,6 +14,13 @@ single `variance` argument taking a variance scheme: `var_const()`,
 *variances*; the fits weight each gauging by the reciprocal of its variance,
 and users never handle weights. The interface is marked experimental.
 
+- `var_prop()` is the default of every fit that takes `variance`,
+  least-squares and Bayesian. It was `var_const()` until an outside review
+  (2026-12) ran the bare call: on the Thompson the limits at the lowest
+  stage were about ±100% of the discharge against ±9%, and on Sauze the
+  two-segment fit put the offset on its bound. Gauging uncertainty is close
+  to a percentage of the discharge, so the default should say so; constant
+  variance lets the floods decide the curve.
 - `var_const()` is the same variance at every flow: ordinary least squares.
   It was earlier `var_none()`, which read as "no variance".
 - `var_prop()` is a standard deviation proportional to the fitted flow. It is a *known*
@@ -136,23 +143,90 @@ and users never handle weights. The interface is marked experimental.
   `bayes_curve()`, which a test checks against BaM's own.
 - BaM runs in a fresh temporary folder, deleted afterwards, and the fit
   fails unless BaM leaves its results there.
+- BaM runs four times for a fit, each run a chain with its own folder
+  and its own seed, all from the same starting values. `n_draws` is what
+  each run keeps, as iterations are counted in Stan and PyMC, so `draws`
+  has four times as many rows, and says which `chain` a draw is from. It
+  was the total at first, rounded up to a multiple of four, so that 50
+  gave 52.
+- The default is 250 a run, 1000 in all. Stan and PyMC keep 1000 a run,
+  but their draws are nearly independent and BaM's are not, so the
+  count that compares is the independent draws: at least 400 in all is
+  the usual advice (Vehtari et al., 2021). On the Sauze fits of the
+  documentation 125 a run gave 380 to 410, with nothing to spare, and
+  250 gives about 700, in 5 to 10 seconds with the runs side by side.
+- The fit checks the sampling itself: the split R-hat and the effective
+  sample size of every sampled parameter, kept in `diagnostics`. It
+  warns, in words that do not need either term, when an R-hat is above
+  1.05 or an effective sample size below 100. `plot_trace()` draws the
+  chains.
+- A run is 200 iterations for each draw kept: the first fifth is burnt,
+  and one in 160 of the rest kept.
+- The four runs go side by side where the processx package is
+  installed, and one after another where it is not, which takes about
+  four times as long for the same draws. processx is in Suggests, so
+  nobody has to install it.
+- Four ways of running them side by side were timed on the Sauze fit of
+  the documentation: processx, sys, a cluster from `parallel`, and base
+  R's `system2(wait = FALSE)`. All took the same time, about 7 seconds
+  against 27 one after another, and gave the same draws. They differ in
+  what they know of a run once it has started.
+  - Base R keeps no handle on it. Whether it has finished can only be
+    read from what BaM prints, a BaM that fails never prints its last
+    line, and nothing can stop it if the fit is interrupted.
+  - `parallel`, and future, mirai and callr likewise, start R sessions
+    to run R code. Here four of them would do nothing but wait for BaM,
+    and the session that called them waits too, so the progress bar
+    could not move.
+  - sys does the job, with no dependencies of its own: it gives a
+    process id and, once, an exit status.
+  - processx gives an object for each run that says whether it is alive
+    and how it ended, and stops what it started when the fit is
+    interrupted or R closes. cmdstanr runs Stan's chains with it, which
+    is this same job. It comes with testthat, devtools and the tidyverse,
+    so most users have it. sys would be the choice if its two
+    dependencies, ps and R6, were ever unwelcome: the change is a dozen
+    lines in `run_chains()`.
+- `progress` shows a progress bar, read from the count of iterations
+  BaM writes as it goes. Its default is `rlang::is_interactive()`: on at
+  the console, off in a script, a vignette or a test.
 - `curve_parameters` is the draw with the highest posterior density.
 - Prediction limits are exact percentiles of the mixture of normal
   distributions the draws give, found by bisection, not simulated.
 - The sampler has one setting, `n_draws`. RBaM writes BaM's
   configuration files and this package runs the program, since RBaM's
   own runner cannot pass it a seed.
+- The diagnostics are written here, in base R, from Gelman et al. (2013):
+  a new dependency for two statistics is not worth it.
 - Parameters with a flat or uniform prior start the sampler from the
   least-squares fit of the same curve.
 
 **Why.**
 
-- Computing from the draws means a saved fit works without BaM, BaM runs
-  once per fit, and BaM's own prediction machinery is not needed.
+- Computing from the draws means a saved fit works without BaM, BaM is
+  run only to sample, and BaM's own prediction machinery is not needed.
 - BaM reports a failure on the console and exits as if it had succeeded,
   and RBaM passes it a `~` it cannot read. A stale folder would give the
   previous fit's results back without complaint.
 - Simulated prediction limits from 500 draws flicker from stage to stage.
+- The reader this package is for cannot judge a trace, and will not load
+  another package to compute a diagnostic. Left to "look at the trace",
+  a fit that had not settled went unnoticed: with the default priors on
+  the Thompson gaugings, the width of the 95% limits at a stage of 10 m
+  ran from 189 to 255 from one seed to the next, against 269 by least
+  squares. Chains cannot be compared without several, hence four.
+- BaM changes one parameter at a time, and a power law's parameters are
+  correlated at about 0.99, so successive iterations are much alike. At
+  20 iterations a draw, the earlier setting, the documented Sauze fits
+  had R-hat up to 1.36 and as few as 9 effective draws in 500. At 200
+  they have R-hat below 1.03 and some 290 to 420 effective draws, in
+  about 26 seconds. Burning a fifth, not BaM's half, gave about a third
+  more effective draws for the same time: the chains start at the
+  least-squares fit or the middle of the priors, so there is little to
+  forget.
+- The thresholds are the conventional loose ones. Stricter ones would
+  warn on fits whose limits are sound to the precision anyone reads
+  them at.
 - From the middle of wide uniform priors, the sampler settled on a
   degenerate two-segment curve at Sauze, with the breakpoint at its upper
   bound. Started from the least-squares fit, the same priors give a fit
@@ -165,12 +239,23 @@ and users never handle weights. The interface is marked experimental.
 
 **What it leaves open.**
 
-- Nothing checks that the sampler converged. That is the business of
-  packages for the purpose, such as posterior and coda, which take
-  `fit$draws`; the draws are one thinned chain, so diagnostics that
-  compare chains need several fits.
-- The burn-in, the thinning and the adaptation of the sampler are fixed
-  at BaM's defaults. `n_draws` only lengthens the run.
+- A single power law with the default priors does not settle in
+  reasonable time (Thompson: R-hat of 1.1 to 1.3 and 13 to 36 effective
+  draws after 24 seconds, and no better for running twice as long), nor
+  with a prior on the exponent or the offset alone. It settles at once with the exponent
+  held at a number. So a default call warns. A sampler that moves the
+  parameters together would cure it, and BaM has none.
+- Every chain starts from the same values. Chains started apart would
+  catch a posterior with several separate regions, which these can all
+  miss.
+- The chains run one after another. Side by side would be about four
+  times quicker, and needs a handle on each process, which base R does
+  not give on every platform.
+- The diagnostics are the plain ones, not the rank-normalised ones of
+  Vehtari et al. (2021), which packages such as posterior compute from
+  `fit$draws`.
+- The burn-in, the thinning and the adaptation of the sampler cannot be
+  set. `n_draws` only lengthens the run.
 - `combine = "add"` cannot be fitted: no control matrix describes it.
 - More than two segments, which BaM's control matrix already allows.
 - Under `"replace"`, priors are for `a2`, and `c2` is derived; the
@@ -187,22 +272,42 @@ and users never handle weights. The interface is marked experimental.
   or `prior_uniform()`, a number for a fixed value, or `prior_flat()`.
   `NULL` is not a prior: it means absent, not unknown. A distribution is a list of its family and
   parameters, of class `rc_prior`.
-- Priors are assembled from a hydraulic control for each segment, by
-  `priors_1seg()` and `priors_2seg()`, into a plain list named as `coef()`
-  names the parameters, which can also be written by hand.
-- One `priors_2seg()` serves both ways of combining segments: the
-  parameters with priors are the same.
+- The fits take a hydraulic control for each segment, as `control`,
+  or `control_lower` and `control_upper`. The scatter's priors are flat
+  over the positive numbers and are not arguments; the fit records them
+  in `fit$priors`.
+- The controls work in metres and cubic metres per second, since their
+  formulas take gravity as 9.81, and `?controls` says so first.
+  Elsewhere the units are the user's.
+- A channel's roughness is `strickler` or `manning`, one of them and by
+  name. A single `roughness` took a Manning's n of 0.035 as a Strickler
+  coefficient without complaint. A value far on the wrong side of 1 for
+  its kind is refused, and an angle at or below 2 pi, the most an angle
+  in radians can be, warns that angles are in degrees.
+- A weir's discharge coefficient is `discharge_coef`: `coef` is R's
+  word for a fit's estimates.
+- `control_generic()` is the control of no particular kind, taking the
+  power law's three priors as they are. The word after `control_` always
+  names a kind of control.
 - `control_*()` functions follow BaRatin's formulas and default values,
   one shape each. Shapes are not mixed.
 - The coefficient's prior is lognormal, by first-order propagation of the
   quantities' relative uncertainties. BaRatin's is normal.
-- `elicit()` takes percentiles. With three, it fits by least squares on
-  the percentiles.
-- The defaults are the defaults of `control_powerlaw()`'s arguments, in
-  plain sight: flat for the activation stage (offset and breakpoint),
-  flat and positive for the coefficient, uniform from 0 to 4 for the
-  exponent. A quantity of a control that is not known is flat too. The
-  fit names the parameters left at their defaults in a message.
+- `elicit()` takes percentiles. With three, it fits by maximum likelihood
+  on the four intervals they cut the line into.
+- The defaults are the defaults of `control_generic()`'s arguments, in
+  plain sight: flat for the activation stage, flat and positive for the
+  coefficient, uniform from 0 to 4 for the exponent. A quantity of a
+  control that is not known is flat too. The fit names the parameters
+  left at their defaults in a message.
+- The fitting functions have no default control: `control`,
+  `control_lower` and `control_upper` must be given, and
+  `control_generic()` says that nothing is known. A Bayesian fit is for
+  bringing in what is known of the river. With flat priors throughout,
+  the Thompson fit gave 43 independent draws from 1000 and a warning,
+  and least squares is then the better tool.
+- A flat `activation` in `control_upper` is an error that says what to
+  write: nothing else holds the breakpoint.
 - No default looks at the gaugings.
 - A bare number holds a parameter fixed; no wrapper is asked for.
 - `elicit()` has no default family, and it must be named.
@@ -223,30 +328,77 @@ and users never handle weights. The interface is marked experimental.
 - Each shape has its own formula for the coefficient, with different
   ingredients, and BaM's priors are independent, so the coefficient cannot
   follow a mixture of shapes.
-- For three percentiles, least squares on *probabilities* was tried: the
-  tails can be off by at most their own probability, so the fit matched
-  the middle and ignored an outer value entirely.
+- Three percentiles over-determine a two-parameter family. Several fits
+  were tried on values that conflict. Least squares on probabilities,
+  SHELF's method, ignores an outer value entirely. Least squares on the
+  values holds the tails and gives up the middle, and depends on the
+  scale. The likelihood of the binned probabilities does not depend on
+  the scale and keeps the bulk, which is what a prior is for. A weighted
+  version (Fung, 2022) can hold a tail, for whoever chooses weights; that
+  is for recovering a distribution from a table of return levels, not for
+  a prior. Whatever the fit, the message giving its percentiles is the
+  safeguard: the values can then be restated.
 - With the default priors, a Bayesian fit is the counterpart of the
   least-squares fit, and each piece of hydraulic knowledge tightens it.
 - A message, not a warning: a warning on every default fit teaches people
   to ignore warnings.
-
-**What it leaves open.**
-
 - A flat prior on the breakpoint gives an improper posterior: beyond the
   gaugings the likelihood does not depend on the breakpoint. No
   reparameterization changes that. Where the gaugings locate the
   breakpoint the sampler stays there in practice (Sauze, 38 gaugings);
-  on 12 of them it went to hundreds of metres. The fit warns when the
-  breakpoint leaves the gauged stages under a flat prior. An earlier
-  default, uniform over the gauged stages, was dropped so that no prior
-  uses the data. Requiring a prior with limits for the breakpoint is the
-  stricter alternative.
+  on 12 of them it went to hundreds of metres. The first answer, a
+  default uniform over the gauged stages, made a prior of the data. The
+  second, a warning when the breakpoint left the gauged stages, came
+  after the fit, to a reader who could not tell what to do about it. An
+  error before the fit says what to write.
+
+**What it leaves open.**
+
+- `rc_powerlaw2_bayes()` only checks that the breakpoint's prior is not
+  flat. A prior with limits far beyond the gaugings is accepted, and
+  leaves the breakpoint as free as a flat one within them.
 - Gravity is fixed at 9.81, and the quantities are taken as independent.
 - BaRatin's other controls (trapezoidal and circular sections, compound
   weirs) are not power laws in the depth, and need BaM's free-form model.
 - Weights on several shapes, to widen the exponent's prior.
 - Drawing the prior curve, which BaRatin recommends checking.
+
+**How the priors reach a fit.** Through arguments named for what they
+are priors on, each with its default in the signature.
+
+- At first `priors_1seg()` and `priors_2seg()` turned controls into a
+  list named `a`, `b`, `c`, which could also be written by hand, and the
+  fit took it as `priors`. The layer only renamed, and a hand-written
+  list had to be checked against the model. A control per segment
+  cannot name a parameter the curve lacks.
+- The scatter's priors were hard-coded as flat, then entries of that
+  list (`sd_intercept`, `sd_slope`). Putting them in `var_prop()` and
+  `var_linear()` was considered: a mismatch could not be written, but
+  the schemes are shared with the least-squares fits, where the default
+  could be neither a prior nor a `NULL` with two meanings. Two arguments
+  on the fit, an intercept and a slope, would offer an intercept under
+  `var_prop()`, which has none.
+- One argument, `prior_variance`, was built next: a single prior, or a
+  list of `intercept` and `slope` under `var_linear()`. It had no
+  default that meant the same under every scheme, and needed a list.
+- The knot was two needs pulling apart: a prior's meaning depends on the
+  scheme, so it belongs with the scheme, and the scheme is shared with
+  least squares. It was cut by separating two aims. The priors are
+  *visible* now: flat, said so in the help, and recorded on the fit.
+  They will be *specifiable* later, inside the scheme, as in
+  `var_linear(intercept = , slope = )`, with a default that is a plain
+  word for "estimated from the gaugings alone", which is neither a prior
+  nor a `NULL` and means the same in both kinds of fit. Adding those
+  arguments breaks nothing.
+- `control_generic()` was `control_powerlaw()`, named for the model's
+  formula where its siblings are named for a kind of control.
+- The arguments were `prior_curve`, `prior_lower` and `prior_upper` for
+  a while, to say they hold priors beside `variance`. Once a variance
+  scheme is to carry a prior too, `variance` holds one without being
+  named for it, and the `prior_` prefix marks only some of the
+  arguments that hold priors. So they are named for what they are: the
+  control. The least-squares fits' settings for `nls()`, which were
+  `control`, became `nls_control`.
 
 ## Naming
 
@@ -296,19 +448,89 @@ and users never handle weights. The interface is marked experimental.
 - In `predict()`, the stages to predict at are `new_stage`, distinct from the
   `stage` the curve was fitted to.
 - `predict()` methods check that `...` is empty too, rather than passing it
-  on, except with `method = "boot"`, where `...` goes to the bootstrap, for
-  `B`, and the bootstrap checks it.
+  on. The bootstrap's settings go in `method_boot()`; see below.
+- `na_action` says what to do with a gauging that has a missing stage,
+  discharge or, under `var_spec()`, variance: `"error"`, the default, or
+  `"drop"`, which says how many it dropped. Missing stages and
+  discharges used to be dropped without a word, and a missing variance
+  dropped the gauging from the fit while the fit went on reporting it:
+  19 of the Thompson's 93 gaugings fitted, 93 reported. R's third
+  choice, `na.exclude`, which keeps a row of `NA` in the residuals for
+  each gauging left out, was not added: a fit's `gaugings` already
+  holds the ones it used, and a third choice can be added when it is
+  needed. The argument is `na_action`, not R's `na.action`: that one
+  takes a function and this one a word, and the package's other
+  arguments are spelt with underscores.
 - No function takes a seed for R's random numbers: call `set.seed()`
   first. A seed argument that calls `set.seed()` resets the user's stream
   as a side effect. BaM is a separate program with its own generator,
-  so each Bayesian fit draws BaM's seed from R's stream, and `set.seed()`
-  governs those fits too. A test checks it.
+  so a Bayesian fit draws a seed for each of BaM's runs from R's stream,
+  and `set.seed()` governs those fits too. A test checks it.
 - Every fit has `method = "boot"`, from one function, `boot_limits()`: it
   refits with the function named by the fit's class and the arguments in
   `settings`. The scatter of a new gauging comes from the fit's variance
   scheme and residual standard error, as for the delta method, so the two
   methods' prediction limits differ only in the curve's uncertainty.
-- The variances given to `var_spec()` are *not*: they are an ordinary vector,
+- `method` in `predict()` is an object built by a small function, as
+  `variance` is: `method_delta()`, the default, and `method_boot()`,
+  which holds the bootstrap's settings (`B`, `max_tries_factor`, `type`).
+  The strings `"delta"` and `"boot"` are shorthand for the two with their
+  defaults. `B` used to pass through `...`: it was not in the signature,
+  and was an error under the delta method. It is in `method_boot()`
+  only, not beside it as well, so there is one place to look. The
+  function is not `boot()`, which is the name of the function in the
+  boot package that ships with R. There is no seed setting: see above.
+- `method_boot(type = )` says what is resampled. `"cases"`, the default,
+  resamples the gaugings, and assumes nothing of the scatter.
+  `"parametric"` keeps the stages and draws each discharge from the
+  fitted model, normal about the curve with the standard deviation the
+  fit gives that gauging (lognormal for `rc_powerlaw_log()`). It needs
+  nothing a fit does not already hold, so it works for every kind of
+  fit and every variance scheme; under `var_spec()` alone the standard
+  deviations given are scaled by the fit's estimated scale, as in the
+  delta method.
+- A normal draw can fall below zero where the scatter does not vanish
+  with the flow, and the power-law fits refuse a negative discharge. For
+  a power law, such a draw is drawn again (the normal is cut off at
+  zero). Polynomial and loess fits, which take any discharge, draw
+  without the cut. This is open, for the meeting of January 2027. The
+  cut adds the one thing known that the model leaves out, and keeps the
+  fits' check on their input, but it raises the draws at the lowest
+  gaugings: under `var_const()` on the Thompson, 2.4% of the normal at
+  the lowest gauging is below zero, which raises the mean of its draws
+  by 3%; 2 of the 93 gaugings lose more than 1%. The alternatives: pass
+  the negative discharge to the refit, which follows the fitted model
+  to the letter but needs the fits to take a negative discharge; or set
+  it to zero, a gauging of no flow, which goes with taking such a
+  gauging as censored at zero (see "Gaugings of no flow").
+- The parametric bootstrap keeps the stages, as the textbook one does:
+  the stages say nothing of the curve's parameters, and the delta
+  method's limits are for the gauged stages too. Resampling the stages
+  first, then drawing a discharge at each, was tried (December 2026).
+  On the Thompson's 93 gaugings the confidence limits agree within
+  about 1%. With 8 of them it brings back what the parametric bootstrap
+  is there to avoid, a resample that misses the lowest or highest
+  gaugings: 26 to 160 failed fits per 1000 against 0 to 10, and limits
+  at the lowest stage 2 to 7 times as wide. With an invented gauging of
+  no flow under `var_prop()`, the upper limit at its stage is 3.9
+  against 0, and 38.6 resampling gaugings: that gap comes from drawing
+  discharges from the fitted model, not from keeping the stages.
+- With few gaugings the bootstrap's confidence limits, being
+  percentiles, are narrower than the delta method's, which use a t
+  quantile: about a quarter narrower with 8 gaugings and the stages
+  kept. Not addressed.
+- Not built: resampling residuals (`type = "residuals"`), which sits
+  between the two and has no clear form where the scatter changes with
+  the flow; and prediction limits from simulated gaugings
+  (`prediction = "mixture"`) in place of adding variances. Both were in
+  the first sketch of `method_boot()`, and can be added to it.
+- `var_spec()` takes each gauging's uncertainty as `sd` or as `var`, one
+  of them and by name, as a channel takes `strickler` or `manning`. It
+  took variances, unnamed, so a standard deviation had to be squared in
+  the call. A percent (`pct`) and relative `weights` are questions for
+  the January 2027 meeting: the Thompson's record gives a percent at two
+  standard deviations, so `pct` would have to say which it means.
+- The values given to `var_spec()` are *not*: they are an ordinary vector,
   evaluated where `var_spec()` is called. A variance scheme is an object in
   its own right, which can be made in one place and used in another, so an
   expression captured inside it would take its meaning from whichever fit's
@@ -325,7 +547,13 @@ it takes a `variance` argument, `variance`; see `?rating_curve`. Other
 elements, such as `model`, `rse`, `weights_used` and `irls`, depend on how
 the fit is computed, and are documented as liable to change. Users get
 fitted values, residuals and parameters through `fitted()`, `residuals()`
-and `coef()`.
+and `coef()`. `coef()` orders a two-segment curve by segment, then the
+breakpoint, whichever way it was fitted, and lists all seven of its
+parameters. One of them is not estimated by least squares but follows
+from the others, `a2` where the upper segment replaces the lower and
+`c2` otherwise; it was left out at first, so a least-squares fit listed
+six where a Bayesian one listed seven. It has no standard error, and nor
+has the breakpoint, whose approximation fails at the corner.
 
 - `curve_parameters` holds the parameters of the *curve* only, as a named list with one
   element per parameter type and, for multi-segment curves, one value per
@@ -334,11 +562,51 @@ and `coef()`.
 - Parameters of the *scatter*, such as the power estimated under
   `var_power()`, are not curve parameters: they live in the variance
   scheme, `fit$variance`.
+- The scatter's parameters are named for the standard deviation they
+  give a gauging, one family throughout: `intercept + scale * flow^power`.
+  `var_prop()` estimates `scale`, `var_linear()` `intercept` and `scale`,
+  `var_power()` `scale` and `power`, and `var_const()` `sd`, which reads
+  better alone than `intercept`. `sd + cv * flow` was considered: under
+  `var_linear()` neither is the standard deviation nor the coefficient
+  of variation of anything. These are the names in print, in a Bayesian
+  fit's `draws`, `diagnostics` and `priors`, and in the help. Inside,
+  `fit$variance$scatter_sd` still holds them as `g1` and `g2`.
+  `coef(fit, "variance")` returns them, as nlme's `coef()` returns the
+  parameters of a variance function. `component` comes before `...`
+  there, against the package's rule, so that it can be given so.
+- `print()` shows everything a fit estimated, and there is no
+  `summary()`: a second object to dig results out of was not wanted.
+  The call, as typed; the curve, with estimates and standard errors;
+  the scatter; and the gaugings' root-mean-square departure from the
+  curve in percent, which reads the same for every fit. R-squared was
+  not used: it is about 0.99 for any rating, and scored the
+  constant-variance fit of the Thompson above the proportional one.
+  A Bayesian fit shows posterior standard deviations, its priors and
+  the sampler's checks.
+- What print shows comes from functions: `coef()`, `vcov()`, `nobs()`
+  and `residuals()`. `vcov()` leaves a parameter held at a number as
+  `NA`, and the breakpoint of a least-squares two-segment fit too, since
+  the approximation behind it does not hold at the corner.
 - `model`, the underlying model object, is kept out of the interface
   because the engine is expected to change, for example to likelihood
   fitting when variance schemes are combined.
 - `settings` records the arguments as given, so that a fit can be refitted
   (the bootstrap does this).
+
+**Dates.** A fit keeps the `date` of each gauging, if given, as a column
+of `gaugings`. It plays no part in the fit.
+
+- `plot()` first took the dates itself, which left the user to line them
+  up with the gaugings the fit kept. The fit already does that for stage
+  and discharge.
+- Only `date` is kept, not any column the user names. It is the one
+  extra column with a defined use: `plot_time()` for a shift in the
+  rating, and `colour_by` for the season (Paul Whitfield's scheme). A
+  general way to carry columns can come with a second use.
+- Residuals over time have their own function, `plot_time()`, as the Q-Q
+  plot does. They were first `plot(against = "date")`, which needed an
+  error for the plot of the curve and a note that limits are not drawn:
+  signs of a different plot, not an option of this one.
 
 ## Output of `predict()`
 
@@ -351,11 +619,101 @@ standard error of the curve. It is in the units of discharge: for a fit on
 the log scale it is the standard deviation of the lognormal distribution
 the fit implies for a new gauging.
 
+- `new_stage` is the second argument, so `predict(fit, c(1, 3, 6))` works.
+  It was after `...`, which forced the name on the argument every call
+  gives.
+- The last column, `extrapolated`, marks stages outside the gaugings, as
+  `rating_table()` already did. A warning was the alternative; a column
+  travels with the numbers into whatever table they end up in.
+- At or below a power law's offset the discharge is zero, not `NaN` or an
+  error. Delta-method confidence limits are zero there, since the curve
+  is flat; prediction limits are those of a gauging about no flow under
+  the variance scheme (zero when proportional). The bootstrap and the
+  Bayesian fits need no rule: each resample or draw has its own offset.
+- One function, `predict_rows()`, does this and the `NA` rows for every
+  method, so the methods cannot drift apart.
+- A negative stage is a stage like any other. `NaN` for one was
+  considered: but stage is measured from a datum chosen for the gauge,
+  so its sign means nothing. Two of the Sauze gaugings are at negative
+  stages, and the Thompson's fitted offset is -1.30 m, so its curve
+  carries flow at stages below zero.
+- Limits are given as the model has them, and not clipped at zero.
+  Under `var_const()` a gauging scatters by the same amount at any flow,
+  so prediction limits at a dry stage are symmetric about zero, and
+  confidence limits near the offset can dip below it. That is what the
+  model says, and a sign that it does not suit low flows.
+
 **Why.** Results from different approaches then stack with `rbind()`. Tables
 are always tibbles, and the package imports from tibble so that loading it
 loads tibble: otherwise a tibble behaves like a data frame (printing, `[`,
 partial matching with `$`) until something else loads tibble, and the same
 script can behave differently from one session to the next.
+
+## Gaugings of no flow
+
+**Decision.**
+
+- Every power-law fit takes gaugings with a discharge of zero. What one
+  says depends on the scatter the variance scheme gives where there is
+  no flow.
+- Where the scatter vanishes with the flow (`var_prop()`, `var_power()`,
+  the log scale), the gauging is exact: the offset is at or above its
+  stage. The gaugings with flow are fitted, and if they put the offset
+  lower, they are fitted again with the offset held at the highest stage
+  with no flow. A gauging with flow at or below that stage is an error.
+- Where scatter is left at no flow (`var_const()`, `var_linear()`,
+  `var_spec()`, sums), the gauging is fitted like any other, and the
+  curve in the least squares gives no flow at or below the offset. There
+  is no bound and no error: a flow below a stage with none can be
+  scatter.
+- The gauging stays in `gaugings` either way, with a residual of zero
+  where the curve gives no flow, and `NaN` for a scaled or percent one.
+- The bootstrap of the gaugings resamples those of no flow with the
+  rest, so its limits allow for the fits made without one: at a stage
+  with no flow its upper limit is above zero. That is left as it is: the
+  gauging is one observation, and the resamples say what rests on it.
+  The parametric bootstrap keeps every stage, so an exact gauging of no
+  flow is in every resample, and its limits there are zero.
+- `rc_powerlaw2()` does the same for the offset of its lower segment,
+  through the same code. For that it has an `offset` argument, as
+  `rc_powerlaw()` has, which holds the lower offset at a given stage.
+- The Bayesian fits pass a gauging of no flow to BaM with the rest.
+  Under `var_prop()` the likelihood keeps the offset at or above its
+  stage, and a gauging with flow at or below it is the same error as in
+  least squares. Under `var_const()`, and where `var_spec()` gives the
+  gauging an uncertainty, it is a gauging like any other.
+- Open, for the January 2027 meeting: under `var_linear()` a Bayesian
+  fit takes a gauging of no flow that the curve fits as a sign of little
+  scatter at no flow, and draws the intercept towards zero (Thompson
+  with one below the offset: intercept 0.2 without it, 0.0 with). Least
+  squares leaves such a gauging out of the scatter. Treating a gauging
+  of no flow as censored at zero (it says the flow was not above zero)
+  would give one rule for every scheme and both kinds of fit, but is
+  not least squares, and BaM cannot do it.
+
+**Why.**
+
+- A gauging of no flow is the best evidence there is for the offset, and
+  the fits used to fail on it with an error from `nls()`.
+- Under proportional scatter its variance is zero, so its weight in the
+  least squares is infinite. An infinite weight means the curve passes
+  through the point, which is the bound on the offset.
+- The exactness is the scheme's, not the gauging's. Making it a rule for
+  every scheme would be too strict: under `var_linear()` a small flow
+  where the curve gives none is ordinary scatter.
+- A bounded fit was checked to lie on the bound, where it is the fit
+  with the offset held (Thompson, bounds of -0.5), so the code for a
+  held offset does the work.
+- A gauging of no flow that the curve fits exactly is left out of the
+  estimate of the scatter under `var_linear()` and sums: counted in, it
+  drives the intercept to nothing.
+- BaM has no proportional scatter: it is BaM's linear scatter with the
+  constant confined to a sliver above zero. The sliver now stops short
+  of zero (half to one millionth of the median discharge). A gauging of
+  no flow that the curve fits has a density of one over the constant,
+  which grew without limit as the constant fell, and the draw with the
+  highest posterior density, which is the fit's estimate, was being
+  picked by the constant, not by the curve.
 
 ## Fits on the log-log scale
 
@@ -387,6 +745,21 @@ built in.
   reweighting in rounds settles where the quasi-likelihood is maximised.
 - How the segments combine above the breakpoint is `combine = "replace"`,
   `"add"` or `"growing"`.
+- `breakpoint` holds the breakpoint at a stage. Left out, the breakpoint
+  is estimated, within `breakpoint_range` and from `breakpoint_start`.
+  Giving `breakpoint` with either of the others is an error, since
+  nothing is left to search for.
+- These were `kstart`, `kfixed` and `kbounds`, which did the same.
+  `kfixed = TRUE` changed what `kstart` meant, from where to start to
+  where to stay, and the tidyverse design guide's advice is that one
+  argument should not change how another is read. Now no argument does:
+  two of them go unused when the third is given, and that is refused.
+  A number given for the breakpoint holds it, as one given for `offset`
+  does. A `breakpoint()` helper to hold all three was considered: it
+  would keep the same split inside it, and add a function to learn.
+- The fit's record of the search is `breakpoint_search`, with the
+  starting value in `start`. In formulas and in `coef()` the breakpoint
+  is still `k`, as the offset is `c` there.
 
 **Why.**
 

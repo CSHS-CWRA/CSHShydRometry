@@ -46,13 +46,23 @@
 #' units that are easier to read, in which an even spread is right only
 #' under some schemes. The plot of the curve has no hint.
 #'
-#' Residuals over time are not drawn, because a fit does not keep the dates
-#' of its gaugings. Plot [residuals()] against the dates, as in the
-#' examples.
+#' @section Dates:
+#' Where the fit was given the `date` of each gauging, the gaugings can
+#' be coloured by the time of year. For the residuals in date order, to
+#' look for a shift in the rating, see [plot_time()].
+#'
+#' `colour_by` fills each gauging with the colour of its month, in any of
+#' the plots, to show a seasonal pattern such as ice or weed growth. The
+#' twelve colours are evenly spaced around the colour wheel, so that
+#' neighbouring months have neighbouring colours and December sits beside
+#' January. With `"half-month"`, gaugings made up to the 15th also have a
+#' black ring, and later ones a grey ring. Legends are added, with room
+#' left for them above the residuals unless `ylim` is given. The scheme is
+#' Paul Whitfield's. A gauging with no date is not filled.
 #'
 #' @param x A rating curve fit.
 #' @param ... Passed to [graphics::plot()] for the gaugings, such as `col`,
-#'   `pch`, `main`, `xlim` or `log = "xy"`.
+#'   `pch`, `main` or `xlim`.
 #' @param what What to plot: `"curve"` (the default) for the gaugings and
 #'   the fitted curve, or a type of residual, as in [residuals()]:
 #'   `"difference"`, `"scaled"` or `"percent"`.
@@ -62,18 +72,20 @@
 #'   limits dotted, and a legend says which is which.
 #' @param new_stage,new_discharge The stage and discharge of gaugings the
 #'   curve was not fitted to, to draw as well.
+#' @param colour_by `"month"` or `"half-month"` to colour the gaugings by
+#'   the time of year, or `NULL` (the default) for none; see "Dates".
 #' @param hint Whether to write what to look for along the bottom of a
 #'   residual plot; see "Hints".
 #' @return `x`, invisibly. Called to draw the plot.
+#' @seealso [plot_time()] for the residuals over time,
+#'   [qqnorm()][qqnorm.rating_curve] for their distribution, and
+#'   [plot_trace()] for the sampler of a Bayesian fit.
 #' @examples
-#' fit <- rc_powerlaw(discharge, stage, data = thompson, variance = "prop")
+#' fit <- rc_powerlaw(discharge, stage, data = thompson)
 #' plot(fit)
 #'
 #' # With limits, and the gaugings styled
 #' plot(fit, conflev = 0.95, predlev = 0.95, col = "grey40")
-#'
-#' # On log axes
-#' plot(fit, predlev = 0.95, log = "xy")
 #'
 #' # Each gauging's departure from the curve, in percent
 #' plot(fit, what = "percent", predlev = 0.95)
@@ -98,35 +110,21 @@
 #'   new_discharge = late$discharge
 #' )
 #'
-#' # Residuals over time, from the dates in the data
-#' plot(
-#'   thompson$date,
-#'   residuals(fit, type = "percent"),
-#'   xlab = "Date of gauging",
-#'   ylab = "Departure from the curve (%)"
+#' # Recommended where the gaugings have dates: give them to the fit
+#' fit <- rc_powerlaw(
+#'   discharge,
+#'   stage,
+#'   data = thompson,
+#'   date = date,
+#'   variance = "prop"
 #' )
-#' abline(h = 0, col = "grey")
 #'
-#' # Filling the gaugings by month, with a dark outline for those in the
-#' # second half of the month
-#' month <- as.integer(format(thompson$date, "%m"))
-#' second_half <- as.integer(format(thompson$date, "%d")) > 15
-#' month_col <- hcl.colors(12, "Dark 3")
-#' plot(
-#'   fit,
-#'   pch = 21,
-#'   bg = month_col[month],
-#'   col = ifelse(second_half, "black", "grey80"),
-#'   lwd = 2
-#' )
-#' legend(
-#'   "bottomright",
-#'   legend = month.abb,
-#'   pt.bg = month_col,
-#'   pch = 21,
-#'   ncol = 3,
-#'   bty = "n"
-#' )
+#' # Residuals against stage, with the season of each gauging
+#' plot(fit, what = "scaled", colour_by = "month")
+#'
+#' # The curve, with the gaugings coloured by month and ringed by the
+#' # half of the month
+#' plot(fit, colour_by = "half-month")
 #' @export
 plot.rating_curve <- function(
   x,
@@ -136,9 +134,13 @@ plot.rating_curve <- function(
   predlev = NULL,
   new_stage = NULL,
   new_discharge = NULL,
+  colour_by = NULL,
   hint = TRUE
 ) {
   what <- rlang::arg_match(what)
+  if (!is.null(colour_by)) {
+    colour_by <- rlang::arg_match(colour_by, c("month", "half-month"))
+  }
   checkmate::assert_flag(hint)
   if (is.null(new_stage) != is.null(new_discharge)) {
     stop(
@@ -156,6 +158,13 @@ plot.rating_curve <- function(
   curve <- what == "curve"
   gaugings <- x$gaugings
   args <- list(...)
+  coloured <- !is.null(colour_by)
+  if (coloured && is.null(gaugings[["date"]])) {
+    stop(
+      "This fit has no dates. Give `date` when fitting the curve.",
+      call. = FALSE
+    )
+  }
   # The curve and its limits, over the gaugings and any new ones.
   stages <- range(gaugings$stage, new_stage, na.rm = TRUE)
   lines <- stats::predict(
@@ -164,6 +173,8 @@ plot.rating_curve <- function(
     conflev = conflev,
     predlev = predlev
   )
+  # every other column is a line to draw
+  lines$extrapolated <- NULL
   if (curve) {
     points <- list(x = gaugings$discharge, y = gaugings$stage)
     new_points <- list(x = new_discharge, y = new_stage)
@@ -190,20 +201,13 @@ plot.rating_curve <- function(
         sd = if (what == "scaled") spread_at(x, new_stage)$scatter
       )
     }
-    logged <- inherits(x, "rc_powerlaw_log")
-    labels <- c(
-      xlab = "Stage",
-      ylab = switch(
-        what,
-        difference = if (logged) "Residual (log scale)" else "Residual",
-        scaled = "Scaled residual",
-        percent = "Departure from the curve (%)"
-      )
-    )
+    labels <- c(xlab = "Stage", ylab = residual_label(x, what))
   }
   # A fit may not give the limits asked for; predict() says so.
   limits <- setdiff(names(lines), c("stage", "fit"))
-  limits <- limits[!vapply(lines[limits], \(v) all(is.na(v)), logical(1))]
+  limits <- limits[
+    !vapply(lines[limits], function(v) all(is.na(v)), logical(1))
+  ]
   has_ci <- "ci_lwr" %in% limits
   has_pi <- "pi_lwr" %in% limits
   has_legend <- length(limits) > 0 || has_new
@@ -225,14 +229,25 @@ plot.rating_curve <- function(
     }
     values <- shown[[axis]][is.finite(shown[[axis]])]
     if (grepl(axis, c(args[["log"]], "")[1])) {
+      # log axes are not promoted, but R's own plot() takes them
       values <- values[values > 0]
     }
     args[[lim]] <- range(values)
     if (axis == "y" && !curve) {
       # room for the legend above the points, and the hint below them
       span <- diff(args[[lim]])
-      args[[lim]] <- args[[lim]] + span * c(-0.15 * hint, 0.15 * has_legend)
+      above <- 0.15 * has_legend +
+        0.18 * coloured +
+        0.07 * identical(colour_by, "half-month")
+      args[[lim]] <- args[[lim]] + span * c(-0.15 * hint, above)
     }
+  }
+  if (coloured) {
+    style <- month_style(gaugings$date, colour_by)
+    args$pch <- 21
+    args$bg <- style$fill
+    args$col <- style$ring
+    if (is.null(args$lwd)) args$lwd <- 1.5
   }
   do.call(graphics::plot, c(points, args))
   draw <- function(column, ...) {
@@ -254,6 +269,7 @@ plot.rating_curve <- function(
   if (has_new) {
     graphics::points(new_points$x, new_points$y, pch = 17)
   }
+  if (coloured) month_legend(colour_by, curve, below = has_legend)
   if (has_legend) {
     entries <- rbind(
       if (curve) list("Fitted curve", 1, 2, NA),
@@ -303,12 +319,15 @@ plot.rating_curve <- function(
 #'   plot: "Check that the points lie close to the line.".
 #' @return A list with elements `x`, the normal quantiles, and `y`, the
 #'   scaled residuals, invisibly, as [stats::qqnorm()] returns.
+#' @seealso [plot()][plot.rating_curve] for the curve and the residuals
+#'   against stage, [plot_time()] for the residuals over time, and
+#'   [plot_trace()] for the sampler of a Bayesian fit.
 #' @examples
-#' fit <- rc_powerlaw(discharge, stage, data = thompson, variance = "prop")
+#' fit <- rc_powerlaw(discharge, stage, data = thompson)
 #' qqnorm(fit)
 #'
 #' # With constant variance, which does not suit these gaugings
-#' qqnorm(rc_powerlaw(discharge, stage, data = thompson))
+#' qqnorm(rc_powerlaw(discharge, stage, data = thompson, variance = "const"))
 #' @importFrom stats qqnorm
 #' @export
 qqnorm.rating_curve <- function(y, ..., hint = TRUE) {
@@ -324,6 +343,326 @@ qqnorm.rating_curve <- function(y, ..., hint = TRUE) {
     if (hint) draw_hint("Check that the points lie close to the line.")
   }
   invisible(out)
+}
+
+
+#' Plot a rating curve's residuals over time
+#'
+#' Draws the residuals in date order, to see whether the rating has
+#' shifted. A rating curve describes the river while its channel stays
+#' the same; after a shift, the gaugings sit to one side of zero.
+#'
+#' The fit must have been given the `date` of each gauging. Gaugings can
+#' be coloured by month, as in [plot()][plot.rating_curve], which helps
+#' to tell a seasonal pattern from a shift. Limits are not drawn: they
+#' depend on stage, so each gauging would have its own.
+#'
+#' @param x A rating curve fit that was given `date`.
+#' @param ... Passed to [graphics::plot()] for the gaugings, such as
+#'   `main` or `ylim`.
+#' @param what The type of residual, as in [residuals()]: `"scaled"` (the
+#'   default), `"difference"` or `"percent"`.
+#' @param colour_by `"month"` or `"half-month"` to colour the gaugings by
+#'   the time of year, or `NULL` (the default) for none; see "Dates" in
+#'   [plot()][plot.rating_curve].
+#' @param new_stage,new_discharge,new_date The stage, discharge and date
+#'   of gaugings the curve was not fitted to, to draw as well, as
+#'   triangles. Their residuals are those of "New gaugings" in
+#'   [residuals()].
+#' @param hint Whether to write what to look for along the bottom of the
+#'   plot: "A drift or a step over time suggests the rating has
+#'   shifted.".
+#' @return `x`, invisibly. Called to draw the plot.
+#' @seealso [plot()][plot.rating_curve] for the curve and the residuals
+#'   against stage, [qqnorm()][qqnorm.rating_curve] for their
+#'   distribution, and [plot_trace()] for the sampler of a Bayesian fit.
+#' @examples
+#' fit <- rc_powerlaw(
+#'   discharge,
+#'   stage,
+#'   data = thompson,
+#'   date = date,
+#'   variance = "prop"
+#' )
+#' plot_time(fit)
+#'
+#' # With the season of each gauging
+#' plot_time(fit, colour_by = "month")
+#'
+#' # Departures in percent, with a smooth line through them
+#' plot_time(fit, what = "percent")
+#' lines(lowess(thompson$date, residuals(fit, type = "percent"), f = 0.3))
+#' @export
+plot_time <- function(
+  x,
+  ...,
+  what = c("scaled", "difference", "percent"),
+  colour_by = NULL,
+  new_stage = NULL,
+  new_discharge = NULL,
+  new_date = NULL,
+  hint = TRUE
+) {
+  checkmate::assert_class(x, "rating_curve")
+  what <- rlang::arg_match(what)
+  if (!is.null(colour_by)) {
+    colour_by <- rlang::arg_match(colour_by, c("month", "half-month"))
+  }
+  checkmate::assert_flag(hint)
+  date <- x$gaugings[["date"]]
+  if (is.null(date)) {
+    stop(
+      "This fit has no dates. Give `date` when fitting the curve.",
+      call. = FALSE
+    )
+  }
+  given <- !c(is.null(new_stage), is.null(new_discharge), is.null(new_date))
+  if (any(given) && !all(given)) {
+    stop(
+      "`new_stage`, `new_discharge` and `new_date` must be given together.",
+      call. = FALSE
+    )
+  }
+  has_new <- all(given)
+  coloured <- !is.null(colour_by)
+  halves <- identical(colour_by, "half-month")
+  resid <- stats::residuals(x, type = what)
+  new_resid <- NULL
+  if (has_new) {
+    check_dates(new_date, length(new_stage), "new_date")
+    new_resid <- stats::residuals(
+      x,
+      type = what,
+      new_stage = new_stage,
+      new_discharge = new_discharge
+    )
+  }
+  args <- list(...)
+  if (is.null(args$xlab)) args$xlab <- "Date"
+  if (is.null(args$ylab)) args$ylab <- residual_label(x, what)
+  if (is.null(args$xlim)) args$xlim <- range(date, new_date, na.rm = TRUE)
+  if (is.null(args$ylim)) {
+    # room for the legends above the points, and the hint below them
+    lim <- range(resid, new_resid, finite = TRUE)
+    above <- 0.15 * has_new + 0.18 * coloured + 0.07 * halves
+    args$ylim <- lim + diff(lim) * c(-0.15 * hint, above)
+  }
+  style <- list(fill = NA, ring = "black")
+  new_style <- style
+  if (coloured) {
+    style <- month_style(date, colour_by)
+    if (has_new) new_style <- month_style(new_date, colour_by)
+    args$pch <- 21
+    args$bg <- style$fill
+    args$col <- style$ring
+    if (is.null(args$lwd)) args$lwd <- 1.5
+  }
+  do.call(graphics::plot, c(list(x = date, y = resid), args))
+  graphics::abline(h = 0, col = "grey")
+  if (hint) {
+    draw_hint("A drift or a step over time suggests the rating has shifted.")
+  }
+  if (has_new) {
+    graphics::points(
+      new_date,
+      new_resid,
+      pch = if (coloured) 24 else 17,
+      bg = new_style$fill,
+      col = new_style$ring,
+      lwd = 1.5
+    )
+    graphics::legend("top", "New gaugings", pch = 17, bty = "n")
+  }
+  if (coloured) month_legend(colour_by, curve = FALSE, below = has_new)
+  invisible(x)
+}
+
+
+#' Plot the sampler's draws of a Bayesian fit
+#'
+#' Draws each parameter's draws in the order they were sampled, to see
+#' whether the sampler settled. A Bayesian fit is only as good as its
+#' sampling: where the sampler has not settled, the estimates and limits
+#' are not to be relied on.
+#'
+#' There is a panel for each parameter that was sampled, and in it a line
+#' for each of the sampler's four runs, in its own colour. A sampler that
+#' has settled gives a fuzzy caterpillar: every line oscillates quickly
+#' about the same constant value, and the colours lie over one another.
+#' Trouble looks like a line that drifts or climbs, one that stays flat
+#' for long stretches, or colours that sit at different levels.
+#'
+#' The fit checks this itself, and warns if the sampler did not settle;
+#' see "What to check" in [rc_powerlaw_bayes()]. The plot shows which
+#' parameter is at fault, and how. The usual cure is priors that say
+#' what is known of the river's controls; see [controls].
+#'
+#' The scatter's parameters are among them: `sd`, `scale` or `intercept`
+#' and `scale`, by the variance scheme; see [rc_powerlaw_bayes()].
+#'
+#' @param x A Bayesian fit, from [rc_powerlaw_bayes()] or
+#'   [rc_powerlaw2_bayes()].
+#' @param ... Must be empty.
+#' @param hint Whether to write what to look for along the bottom of the
+#'   figure: "Look for a fuzzy caterpillar: a time series that oscillates
+#'   around a constant value, the same in every colour.".
+#' @return `x`, invisibly. Called to draw the plot.
+#' @seealso [plot()][plot.rating_curve] for the curve and the residuals
+#'   against stage, [plot_time()] for the residuals over time, and
+#'   [qqnorm()][qqnorm.rating_curve] for their distribution.
+#' @examplesIf CSHShydRometry:::bam_available()
+#' sauze <- sauze()
+#' riffle <- control_generic(
+#'   activation = prior_uniform(-1.5, 0),
+#'   coefficient = prior_lognormal(log(50), 1),
+#'   exponent = prior_normal(1.5, 0.05)
+#' )
+#' channel <- control_generic(
+#'   activation = prior_normal(1, 1),
+#'   coefficient = prior_lognormal(log(100), 1),
+#'   exponent = prior_normal(1.67, 0.05)
+#' )
+#' fit <- rc_powerlaw2_bayes(
+#'   discharge,
+#'   stage,
+#'   data = sauze,
+#'   variance = var_spec(sd = sauze$uncertainty_sd) + var_linear(),
+#'   control_lower = riffle,
+#'   control_upper = channel
+#' )
+#' plot_trace(fit)
+#' @export
+plot_trace <- function(x, ..., hint = TRUE) {
+  rlang::check_dots_empty()
+  checkmate::assert_flag(hint)
+  if (!inherits(x, "rc_bayes")) {
+    stop(
+      "`plot_trace()` is for Bayesian fits, from `rc_powerlaw_bayes()` or ",
+      "`rc_powerlaw2_bayes()`: only they are sampled.",
+      call. = FALSE
+    )
+  }
+  parameters <- x$diagnostics$parameter
+  by_chain <- split(x$draws[parameters], x$draws$chain)
+  shortest <- min(vapply(by_chain, nrow, integer(1)))
+  # blue, vermillion, green and purple, told apart by most colour vision
+  colours <- grDevices::palette.colors(8, "Okabe-Ito")[c(6, 7, 4, 8)]
+  old <- graphics::par(
+    mfrow = grDevices::n2mfrow(length(parameters)),
+    mar = c(3, 3, 2, 1),
+    mgp = c(1.8, 0.6, 0)
+  )
+  on.exit(graphics::par(old))
+  if (hint) {
+    # the hint is written at 0.8 of the usual size. mtext() takes that as
+    # it is; widths and the margin's lines are multiples of the smaller
+    # size a figure of many panels is drawn at.
+    cex <- 0.8 / graphics::par("cex")
+    across <- 0.9 * graphics::par("din")[1] /
+      graphics::strwidth("x", units = "inches", cex = cex)
+    text <- paste(
+      "Look for a fuzzy caterpillar: a time series that oscillates around",
+      "a constant value, the same in every colour."
+    )
+    text <- strwrap(text, width = across)
+    old <- c(old, graphics::par(oma = c(length(text) * cex + 1.2, 0, 0, 0)))
+  }
+  for (name in parameters) {
+    graphics::matplot(
+      vapply(
+        by_chain,
+        function(chain) utils::tail(chain[[name]], shortest),
+        numeric(shortest)
+      ),
+      type = "l",
+      lty = 1,
+      col = colours,
+      xlab = "Draw",
+      ylab = "",
+      main = name
+    )
+  }
+  if (hint) {
+    graphics::mtext(
+      text,
+      side = 1,
+      outer = TRUE,
+      line = 0.5 + (seq_along(text) - 1) * cex,
+      cex = 0.8,
+      col = "grey30"
+    )
+  }
+  invisible(x)
+}
+
+
+# The label of a residual axis.
+residual_label <- function(x, what) {
+  logged <- inherits(x, "rc_powerlaw_log")
+  switch(
+    what,
+    difference = if (logged) "Residual (log scale)" else "Residual",
+    scaled = "Scaled residual",
+    percent = "Departure from the curve (%)"
+  )
+}
+
+
+# The legend of the months, and beneath it that of the halves of a month:
+# two, as they would not fit side by side. On a plot of the curve they go
+# in the top left corner, otherwise along the top, `below` another legend.
+month_legend <- function(colour_by, curve, below) {
+  months <- graphics::legend(
+    if (curve) "topleft" else "top",
+    legend = month.abb,
+    pch = 21,
+    pt.bg = month_fills(),
+    pt.lwd = 1.5,
+    ncol = if (curve) 2 else 6,
+    inset = c(0, if (!curve && below) 0.09 else 0),
+    cex = 0.8,
+    bty = "n"
+  )$rect
+  if (colour_by == "half-month") {
+    graphics::legend(
+      x = months$left + if (curve) 0 else months$w / 2,
+      y = months$top - months$h,
+      xjust = if (curve) 0 else 0.5,
+      legend = c("Days 1-15", "Days 16-31"),
+      pch = 21,
+      col = ring_colours(),
+      pt.lwd = 1.5,
+      horiz = !curve,
+      cex = 0.8,
+      bty = "n"
+    )
+  }
+}
+
+
+# One colour for each month, evenly spaced around the colour wheel, so
+# that December sits beside January.
+month_fills <- function() {
+  grDevices::hsv(h = (0:11) / 12, s = 0.85, v = 0.85)
+}
+
+
+# The ring of a gauging in the first and in the second half of a month.
+ring_colours <- function() {
+  c("black", "grey65")
+}
+
+
+# The fill and ring of each gauging, from its date. A gauging with no
+# date has no fill.
+month_style <- function(date, colour_by) {
+  month <- as.integer(format(date, "%m"))
+  second_half <- as.integer(format(date, "%d")) > 15
+  ring <- rep("black", length(date))
+  if (colour_by == "half-month") {
+    ring[which(second_half)] <- ring_colours()[2]
+  }
+  list(fill = month_fills()[month], ring = ring)
 }
 
 

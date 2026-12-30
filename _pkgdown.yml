@@ -45,6 +45,7 @@ reference:
   - title: Predicting, with confidence and prediction limits
     contents:
       - starts_with("predict.")
+      - method_boot
 
   - title: Rating tables
     contents:
@@ -58,6 +59,8 @@ reference:
       - fitted.rating_curve
       - plot.rating_curve
       - qqnorm.rating_curve
+      - plot_time
+      - plot_trace
       - print.rating_curve
 
   - title: Data

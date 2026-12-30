@@ -87,7 +87,7 @@ test_that("every kind of fit gives a table", {
       stage,
       data = thompson,
       variance = "prop",
-      kstart = 2
+      breakpoint_start = 2
     )
   )
   for (f in fits) {

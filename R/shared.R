@@ -92,6 +92,192 @@ drop_incomplete <- function(discharge, stage) {
 
 
 
+#' Fit, keeping the dates of the gaugings
+#'
+#' Calls the fitting function again without the dates, which play no part
+#' in a fit, then puts them beside the gaugings the fit kept.
+#'
+#' @param fitter The fitting function.
+#' @param args Its arguments, with `discharge`, `stage` and `date`
+#'   evaluated.
+#' @return The fit, with a `date` column in its `gaugings`.
+#' @noRd
+fit_keeping_dates <- function(fitter, args) {
+  date <- check_dates(args$date, length(args$discharge), "date")
+  kept <- !Reduce(
+    `|`,
+    missing_values(args$discharge, args$stage, args$variance)
+  )
+  args$date <- NULL
+  args$data <- NULL
+  fit <- do.call(fitter, args)
+  fit$gaugings$date <- date[kept]
+  # the call of the fitting function, as typed, not the one made here
+  fit$call <- sys.call(-1)
+  fit
+}
+
+
+# Where each of a gauging's values is missing: its discharge, its stage
+# and, under var_spec(), its variance. A list of logical vectors.
+missing_values <- function(discharge, stage, variance) {
+  out <- list(discharge = is.na(discharge), stage = is.na(stage))
+  values <- if (inherits(variance, "rc_variance")) variance$values
+  # values of another length are an error where the variance is resolved
+  if (length(values) == length(discharge)) {
+    out[["the values of `var_spec()`"]] <- is.na(values)
+  }
+  out
+}
+
+
+#' The gaugings a fit can use
+#'
+#' Those with nothing missing. Any other is an error, or under
+#' `na_action = "drop"` is left out, with a message saying how many.
+#'
+#' @param discharge,stage Vectors of equal length.
+#' @param variance The `variance` argument as given, or `NULL`.
+#' @param na_action `"error"` or `"drop"`.
+#' @return A logical vector: which gaugings to keep.
+#' @noRd
+usable_gaugings <- function(discharge, stage, variance, na_action) {
+  missing <- missing_values(discharge, stage, variance)
+  keep <- !Reduce(`|`, missing)
+  if (all(keep)) {
+    return(keep)
+  }
+  counts <- vapply(missing, sum, integer(1))
+  counts <- counts[counts > 0]
+  where <- paste0(names(counts), ": ", counts, collapse = ", ")
+  if (na_action == "error") {
+    stop(
+      sum(!keep), " of ", length(keep), " gaugings ",
+      if (sum(!keep) == 1) "has" else "have", " a missing value (", where,
+      "). Remove them, or fit without them with `na_action = \"drop\"`.",
+      call. = FALSE
+    )
+  }
+  message(
+    "Fitted without ", sum(!keep), " of ", length(keep),
+    " gaugings, which have a missing value (", where, ")."
+  )
+  keep
+}
+
+
+# No power law gives a negative discharge. A discharge of zero is a
+# gauging of no flow, which the power-law fits take.
+check_discharge <- function(discharge) {
+  n <- sum(discharge < 0, na.rm = TRUE)
+  if (n > 0) {
+    stop(
+      n, if (n == 1) " gauging has" else " gaugings have",
+      " a negative discharge, which this fit cannot use. Fit without ",
+      if (n == 1) "it" else "them", ".",
+      call. = FALSE
+    )
+  }
+}
+
+
+# Where the scatter vanishes with the flow, a gauging of no flow is exact:
+# the curve gives no flow at its stage, nor below it. Returns the highest
+# stage with no flow, and stops if a gauging at or below it has flow.
+no_flow_bound <- function(discharge, stage) {
+  dry <- discharge == 0
+  bound <- max(stage[dry])
+  clash <- !dry & stage <= bound
+  if (any(clash)) {
+    stop(
+      "A gauging has no flow at stage ", format(bound), ", and ",
+      sum(clash), if (sum(clash) == 1) " gauging" else " gaugings",
+      " at or below that stage ", if (sum(clash) == 1) "has" else "have",
+      " flow. Where the scatter is proportional to the flow, as here, a ",
+      "gauging of no flow is exact, and one curve cannot hold both: the ",
+      "control may have changed between them. `var_const()` and ",
+      "`var_linear()` leave scatter at no flow, and take both.",
+      call. = FALSE
+    )
+  }
+  bound
+}
+
+
+#' Fit around gaugings of no flow, taken as exact
+#'
+#' Where the scatter vanishes with the flow, as under `var_prop()`,
+#' `var_power()` and on the log scale, a gauging of no flow has no scatter:
+#' the curve gives no flow at its stage, so the offset is at or above it.
+#' Such a gauging cannot be weighed in the least squares, where its weight
+#' is infinite. It bounds the offset instead: the gaugings with flow are
+#' fitted, and if they put the offset below the highest stage with no
+#' flow, they are fitted again with the offset held there.
+#'
+#' @param fitter The fitting function, which has an `offset` argument.
+#' @param discharge,stage The gaugings, complete, some with no flow.
+#' @param settings The fitting function's other arguments, as a list.
+#' @return The fit, with every gauging in `gaugings` and the settings as
+#'   given, so that a refit meets the gaugings of no flow again.
+#' @noRd
+fit_above_no_flow <- function(fitter, discharge, stage, settings) {
+  dry <- discharge == 0
+  bound <- no_flow_bound(discharge, stage)
+  if (!is.null(settings$offset) && settings$offset < bound) {
+    stop(
+      "`offset` is below a gauging with no flow, at stage ", format(bound),
+      ": the offset is at or above it.",
+      call. = FALSE
+    )
+  }
+  flowing <- list(discharge = discharge[!dry], stage = stage[!dry])
+  fit <- do.call(fitter, c(flowing, settings))
+  # of two segments, the lower one's offset
+  if (fit$curve_parameters$c[1] < bound) {
+    # ponytail: takes the bounded fit to lie on the bound, which holds
+    # where the loss has one dip in the offset; bound the search itself
+    # if a fit is ever found to have two.
+    held <- utils::modifyList(settings, list(offset = bound))
+    fit <- do.call(fitter, c(flowing, held))
+  }
+  fit$gaugings <- tibble::tibble(discharge = discharge, stage = stage)
+  if (!is.null(fit$weights_used)) {
+    # no scatter at no flow: an infinite weight
+    weights <- rep(Inf, length(dry))
+    weights[!dry] <- fit$weights_used
+    fit$weights_used <- weights
+  }
+  fit$settings <- settings
+  # the call of the fitting function, as typed, not the ones made here
+  fit$call <- sys.call(-1)
+  fit
+}
+
+
+# A power law needs more gaugings than it has parameters to estimate.
+check_enough_gaugings <- function(n, n_par) {
+  if (n <= n_par) {
+    stop(
+      "The curve has ", n_par, " parameters to estimate, and needs more ",
+      "gaugings than that: there ", if (n == 1) "is " else "are ", n, ".",
+      call. = FALSE
+    )
+  }
+}
+
+
+# Dates or date-times, one per gauging; returned unchanged.
+check_dates <- function(date, n, name) {
+  if (!inherits(date, c("Date", "POSIXct")) || length(date) != n) {
+    stop(
+      "`", name, "` must be dates or date-times, one for each gauging.",
+      call. = FALSE
+    )
+  }
+  date
+}
+
+
 #' Fit with proportional weights by iterative reweighting
 #'
 #' Under [var_prop()] the error standard deviation is proportional to
@@ -174,48 +360,92 @@ fit_loss <- function(discharge, mu, w, variance_type) {
 }
 
 
-#' Predict at stages that may be missing
+#' The rows of a prediction: one for every stage asked for
 #'
-#' Every `predict()` method returns one row for each stage it is given, with
-#' `NA` in every column but `stage` where the stage is `NA`. The models
-#' themselves stop on a missing stage ([investr::predFit()] differentiates
-#' numerically), so they are given the stages that are present, and their
-#' results are put back in place.
+#' What `predict()` does the same way for every kind of fit. A missing
+#' stage comes back as a row of `NA`. A stage at or below a power law's
+#' offset has no flow: the curve is flat at zero there, so its confidence
+#' limits are zero too, and a gauging scatters about zero as the variance
+#' scheme says. Every row is marked as within the gauged stages or not.
 #'
-#' @param stage The stages asked for, possibly with `NA`s.
-#' @param conflev,predlev,pred_sd What was asked for, which decides the
-#'   columns.
-#' @param compute A function of the stages that are present, returning the
-#'   tibble `predict()` gives for them. Not called if every stage is `NA`.
-#' @return A tibble with a row for each of `stage`.
+#' @param object The fit.
+#' @param new_stage The stages asked for, or `NULL` for the fit's own grid.
+#' @param conflev,predlev,pred_sd As given to `predict()`.
+#' @param dry Whether stages at or below the offset are filled in here.
+#'   `FALSE` where `compute` deals with them itself: the bootstrap and the
+#'   Bayesian fits, whose resamples and draws each have their own offset.
+#' @param compute A function of the stages that are left, returning their
+#'   rows.
+#' @return A tibble: `stage`, `fit`, the columns asked for, and
+#'   `extrapolated`.
 #' @noRd
-predict_at_present <- function(
-  stage,
+predict_rows <- function(
+  object,
+  new_stage,
   conflev,
   predlev,
-  compute,
-  pred_sd = FALSE
+  pred_sd,
+  dry,
+  compute
 ) {
+  gauged <- range(object$gaugings$stage)
+  finish <- function(out) {
+    out$extrapolated <- out$stage < gauged[1] | out$stage > gauged[2]
+    out
+  }
+  if (is.null(new_stage)) {
+    return(finish(compute(NULL)))
+  }
+  # NA stages are allowed; Inf is an error
   checkmate::assert_numeric(
-    stage,
+    new_stage,
     min.len = 1,
     finite = TRUE,
     any.missing = TRUE
   )
-  present <- !is.na(stage)
+  dry <- dry & !is.na(new_stage) & new_stage <= offset_of(object)
+  ask <- !is.na(new_stage) & !dry
+  if (all(ask)) {
+    return(finish(compute(new_stage)))
+  }
   columns <- c(
     "fit",
     if (!is.null(conflev)) c("ci_lwr", "ci_upr"),
     if (!is.null(predlev)) c("pi_lwr", "pi_upr"),
     if (pred_sd) "pred_sd"
   )
-  out <- tibble::tibble(stage = stage)
+  out <- tibble::tibble(stage = new_stage)
   out[columns] <- NA_real_
-  if (any(present)) {
-    computed <- compute(stage[present])
-    out[present, columns] <- computed[columns]
+  if (any(ask)) {
+    computed <- compute(new_stage[ask])
+    out[ask, columns] <- computed[columns]
     # the bootstrap reports how many resamples fitted
     attr(out, "B_success") <- attr(computed, "B_success")
   }
-  out
+  if (any(dry)) {
+    out[dry, columns] <- 0
+    # a fit on the log scale scatters in proportion to the flow
+    sd0 <- if (inherits(object, "rc_powerlaw_log")) {
+      0
+    } else {
+      scatter_sd(object, 0)
+    }
+    if (!is.null(predlev)) {
+      half <- stats::qt(1 - (1 - predlev) / 2, residual_df(object)) * sd0
+      out$pi_lwr[dry] <- -half
+      out$pi_upr[dry] <- half
+    }
+    if (pred_sd) {
+      out$pred_sd[dry] <- sd0
+    }
+  }
+  finish(out)
+}
+
+
+# The stage at or below which a power law carries no flow, or -Inf for a
+# curve with no offset.
+offset_of <- function(object) {
+  pars <- object$curve_parameters
+  c(pars[["c"]], pars[["c1"]], -Inf)[1]
 }

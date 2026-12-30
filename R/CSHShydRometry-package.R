@@ -36,8 +36,8 @@
 #' BaRatin method, run by BaM through the RBaM package):
 #' \itemize{
 #'   \item [rc_powerlaw_bayes()], [rc_powerlaw2_bayes()] — one and two
-#'     segments. Priors are made with [priors_1seg()], [priors_2seg()], the
-#'     [controls] functions and [elicit()].
+#'     segments. Priors are made with the [controls] functions, the
+#'     [priors][priors] they take, and [elicit()].
 #' }
 #'
 #' @section Variance:
@@ -45,8 +45,8 @@
 #' gaugings scatter about the curve. `r lifecycle::badge("experimental")`
 #' This interface may change:
 #' \itemize{
+#'   \item [var_prop()] — scatter proportional to the flow, the default.
 #'   \item [var_const()] — the same scatter at every flow (constant variance).
-#'   \item [var_prop()] — scatter proportional to the flow.
 #'   \item [var_power()] — scatter proportional to a power of the flow, with
 #'     the power estimated; [rc_powerlaw()] only at this time.
 #'   \item [var_spec()] — variances supplied by the user, typically from

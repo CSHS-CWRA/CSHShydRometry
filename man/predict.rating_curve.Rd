@@ -13,8 +13,8 @@
 \usage{
 \method{predict}{rc_bayes}(
   object,
-  ...,
   new_stage = NULL,
+  ...,
   conflev = NULL,
   predlev = NULL,
   pred_sd = FALSE
@@ -22,52 +22,52 @@
 
 \method{predict}{rc_loess}(
   object,
-  ...,
   new_stage = NULL,
+  ...,
   conflev = NULL,
   predlev = NULL,
   pred_sd = FALSE,
-  method = c("delta", "boot")
+  method = method_delta()
 )
 
 \method{predict}{rc_poly}(
   object,
-  ...,
   new_stage = NULL,
+  ...,
   conflev = NULL,
   predlev = NULL,
   pred_sd = FALSE,
-  method = c("delta", "boot")
+  method = method_delta()
 )
 
 \method{predict}{rc_powerlaw_log}(
   object,
-  ...,
   new_stage = NULL,
+  ...,
   conflev = NULL,
   predlev = NULL,
   pred_sd = FALSE,
-  method = c("delta", "boot")
+  method = method_delta()
 )
 
 \method{predict}{rc_powerlaw}(
   object,
-  ...,
   new_stage = NULL,
+  ...,
   conflev = NULL,
   predlev = NULL,
   pred_sd = FALSE,
-  method = c("delta", "boot")
+  method = method_delta()
 )
 
 \method{predict}{rc_powerlaw2}(
   object,
-  ...,
   new_stage = NULL,
+  ...,
   conflev = NULL,
   predlev = NULL,
   pred_sd = FALSE,
-  method = c("delta", "boot")
+  method = method_delta()
 )
 }
 \arguments{
@@ -75,20 +75,15 @@
 \code{\link[=rc_poly]{rc_poly()}}, \code{\link[=rc_loess]{rc_loess()}}, \code{\link[=rc_powerlaw2]{rc_powerlaw2()}}, \code{\link[=rc_powerlaw_bayes]{rc_powerlaw_bayes()}}
 or \code{\link[=rc_powerlaw2_bayes]{rc_powerlaw2_bayes()}}.}
 
-\item{...}{For \code{method = "boot"}, its settings:
-\describe{
-\item{\code{B}}{The number of resamples that must fit successfully
-(default 1000).}
-\item{\code{max_tries_factor}}{A cap on the attempts, \code{B * max_tries_factor} (default 3), so that the bootstrap ends even if
-many resamples fail.}
-}
-For \code{method = "delta"}, must be empty. Any other argument is an error,
-not silently ignored.}
-
 \item{new_stage}{Stages at which to predict discharge. If \code{NULL}, a grid
 of 1000 equally spaced stages spanning the gauged range is used. A
 stage that is \code{NA} gives a row of \code{NA}s, so there is a row for each
-stage given.}
+stage given. A stage at or below the offset of a power law gives a
+discharge of zero; see "Below the offset".}
+
+\item{...}{Must be empty. Present so that every argument after it has
+to be named in full, and a misspelt one is an error, not silently
+ignored.}
 
 \item{conflev}{The level of the confidence limits, which are for the
 curve; if \code{NULL}, none are returned.}
@@ -107,15 +102,19 @@ lognormal distribution. With \code{method = "boot"}, the curve's part is
 the spread of the refitted curves.}
 
 \item{method}{For least-squares fits, how the limits are computed:
-\code{"delta"} (the default), the
-fit's own analytic limits, or \code{"boot"}, a bootstrap. See "Choosing a
-method" and "The bootstrap".}
+\code{\link[=method_delta]{method_delta()}} (the default, or \code{"delta"}), the fit's own analytic
+limits, or \code{\link[=method_boot]{method_boot()}} (or \code{"boot"}), a bootstrap, whose settings
+go in \code{method_boot()}, such as the number of resamples. See "Choosing
+a method" and "The bootstrap".}
 }
 \value{
 A tibble with the stages (\code{stage}), the predicted discharges
 (\code{fit}) and, if requested, the lower and upper confidence limits
 (\code{ci_lwr}, \code{ci_upr}), prediction limits (\code{pi_lwr}, \code{pi_upr}) and
-prediction standard deviation (\code{pred_sd}). Which columns are present
+prediction standard deviation (\code{pred_sd}). The last column,
+\code{extrapolated}, is \code{TRUE} for a stage outside the range of the
+gaugings, where no gauging supports the curve; treat those rows with
+care. Which columns are present
 depends only on what was asked for, never on the kind of fit, the
 variance scheme or the method, so results from different fits stack.
 A quantity that cannot be computed is \code{NA}.
@@ -152,7 +151,8 @@ curves, and the limits are meaningless.)
 
 \section{The bootstrap}{
 
-\code{method = "boot"} resamples the gaugings with replacement, refits the
+\code{method = "boot"}, or \code{\link[=method_boot]{method_boot()}} with settings of your own,
+resamples the gaugings with replacement, refits the
 curve to each resample with the arguments the fit was made with, and
 summarises the spread of the refitted curves. For a two-segment curve
 each refit repeats the search over starting breakpoints. Under
@@ -160,7 +160,9 @@ each refit repeats the search over starting breakpoints. Under
 resample fails if its fit errors or its reweighting does not converge;
 failed resamples are redrawn, up to \code{B * max_tries_factor} attempts in
 all. The number of resamples that fitted is recorded in
-\code{attr(, "B_success")}.
+\code{attr(, "B_success")}. With \code{method_boot(type = "parametric")} each
+resample keeps the gauged stages, and draws its discharges from the
+fitted model instead; see \code{\link[=method_boot]{method_boot()}}.
 
 Confidence limits are the pointwise percentiles of the refitted curves,
 so they need no straight-line approximation of the curve and no
@@ -208,10 +210,21 @@ advance: \code{\link[=rc_poly]{rc_poly()}} with \code{\link[=var_const]{var_cons
 
 Two kinds of fit say nothing about how a new gauging scatters, so their
 prediction limits and \code{pred_sd} are \code{NA}, with a note: fits with
-\code{\link[=var_spec]{var_spec()}} alone, whose variances belong to the fitted gaugings, and
+\code{\link[=var_spec]{var_spec()}} alone, whose uncertainties belong to the fitted gaugings, and
 \code{\link[=rc_loess]{rc_loess()}}, for which prediction limits are not implemented. Adding
-scatter to estimate, as in \code{var_spec(values) + var_prop()}, gives
+scatter to estimate, as in \code{var_spec(sd = ) + var_prop()}, gives
 prediction limits to both; see \link{variance}.
+}
+
+\section{Below the offset}{
+
+A power law carries no flow at or below its offset, so the discharge
+predicted there is zero. With \code{method = "delta"} the confidence limits
+are zero as well, and the prediction limits are those of a gauging
+about no flow: zero where the scatter is proportional to the flow, and
+as wide as the scatter where it is constant. With \code{method = "boot"},
+and for the Bayesian fits, each resample or draw has an offset of its
+own, so the limits allow for the flow starting lower than estimated.
 }
 
 \section{Bayesian fits}{
@@ -226,60 +239,65 @@ estimates to its curve, and \code{pred_sd} is that distribution's standard
 deviation. As with a sum of variance schemes, the scatter of a new
 gauging leaves out measurement error. There is no \code{method} to choose,
 and no straight-line approximation or t distribution behind the limits;
-they are as good as the draws, of which there are 500 by default.
+they are as good as the draws, of which there are 1000 by default.
 }
 
 \examples{
-fit <- rc_powerlaw(discharge, stage, data = thompson, variance = "prop")
+fit <- rc_powerlaw(discharge, stage, data = thompson)
 
 # the curve alone
-predict(fit, new_stage = c(1, 3, 6))
+predict(fit, c(1, 3, 6))
 
 # with 95\% confidence and prediction limits
-predict(fit, new_stage = c(1, 3, 6), conflev = 0.95, predlev = 0.95)
+predict(fit, c(1, 3, 6), conflev = 0.95, predlev = 0.95)
 
 # the prediction standard deviation
-predict(fit, new_stage = c(1, 3, 6), pred_sd = TRUE)
+predict(fit, c(1, 3, 6), pred_sd = TRUE)
 
 # bootstrap limits; B is small here to keep the example quick
 set.seed(1)
 predict(
   fit,
-  new_stage = c(1, 3, 6),
+  c(1, 3, 6),
   conflev = 0.95,
-  method = "boot",
-  B = 50
+  method = method_boot(B = 50)
 )
 
 # the same call works for every kind of fit
 fit_log <- rc_powerlaw_log(discharge, stage, data = thompson)
-predict(fit_log, new_stage = c(1, 3, 6), conflev = 0.95)
+predict(fit_log, c(1, 3, 6), conflev = 0.95)
 
 fit_poly <- rc_poly(discharge, stage, data = thompson, degree = 3)
-predict(fit_poly, new_stage = c(1, 3, 6), conflev = 0.95)
+predict(fit_poly, c(1, 3, 6), conflev = 0.95)
 
 # loess has confidence limits only
 fit_loess <- rc_loess(discharge, stage, data = thompson)
-predict(fit_loess, new_stage = c(1, 3, 6), conflev = 0.95)
+predict(fit_loess, c(1, 3, 6), conflev = 0.95)
 
 # the columns never depend on the fit, so results stack
 rbind(
-  predict(fit, new_stage = 3, conflev = 0.95),
-  predict(fit_loess, new_stage = 3, conflev = 0.95)
+  predict(fit, 3, conflev = 0.95),
+  predict(fit_loess, 3, conflev = 0.95)
 )
 
 # A two-segment curve: compare the two methods either side of the
-# breakpoint, at about 1.85 m. The delta band jumps there, and the
+# breakpoint, at about 1.6 m. The delta band jumps there, and the
 # bootstrap band does not.
 if (requireNamespace("RBaM", quietly = TRUE)) {
   sauze <- sauze()
-  fit2 <- rc_powerlaw2(discharge, stage, data = sauze, kstart = 1)
+  fit2 <- rc_powerlaw2(
+    discharge,
+    stage,
+    data = sauze,
+    breakpoint_start = 1
+  )
   hp <- c(1, 1.5, 2, 4)
-  predict(fit2, new_stage = hp, conflev = 0.95)
-  predict(fit2, new_stage = hp, conflev = 0.95, method = "boot", B = 50)
+  predict(fit2, hp, conflev = 0.95)
+  predict(fit2, hp, conflev = 0.95, method = method_boot(B = 50))
 }
 }
 \seealso{
+\code{\link[=method_boot]{method_boot()}} for the bootstrap's settings;
 \code{\link[=rating_table]{rating_table()}} for a table of stage and discharge, and
 \code{\link[=plot.rating_curve]{plot.rating_curve()}} to draw the curve with its limits.
 }

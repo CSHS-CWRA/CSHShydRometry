@@ -69,9 +69,14 @@ scatter_at <- function(g, fit) {
 #' @return `c(g1 = , g2 = )`.
 #' @noRd
 estimate_scatter <- function(residual, mu, known, shape, df) {
+  # a gauging of no flow where the curve gives none tells nothing of the
+  # scatter, and would drive it to nothing at no flow
+  told <- !(mu == 0 & residual == 0)
+  residual <- residual[told]
+  mu <- abs(mu[told])
+  known <- if (length(known) > 1) known[told] else known
   n <- length(residual)
   r2 <- residual^2 * n / max(df, 1)
-  mu <- abs(mu)
   # a floor keeps the likelihood finite where nothing is known and the
   # scatter is tried at zero
   floor_v <- 1e-12 * max(mean(r2), .Machine$double.xmin)
@@ -80,7 +85,7 @@ estimate_scatter <- function(residual, mu, known, shape, df) {
     sum(log(v) + r2 / v)
   }
   top_const <- 10 * sqrt(mean(r2)) + sqrt(floor_v)
-  top_prop <- 10 * sqrt(mean(r2 / mu^2)) + sqrt(floor_v)
+  top_prop <- 10 * sqrt(mean((r2 / mu^2)[mu > 0])) + sqrt(floor_v)
   if (shape == "const") {
     g <- c(stats::optimize(function(x) loss(c(x, 0)), c(0, top_const))$minimum, 0)
   } else if (shape == "prop") {
@@ -148,7 +153,7 @@ fit_with_scatter <- function(
       fitter,
       c(
         list(discharge = qh$discharge, stage = qh$stage),
-        utils::modifyList(settings, list(variance = var_spec(v)))
+        utils::modifyList(settings, list(variance = var_spec(var = v)))
       )
     )
   }
@@ -166,14 +171,16 @@ fit_with_scatter <- function(
       shape = shape,
       df = residual_df(fit)
     )
-    v <- known + scatter_at(g, mu)^2
+    # positive where the curve gives no flow and the scatter there is
+    # estimated as nothing
+    v <- pmax(known + scatter_at(g, mu)^2, 1e-12 * max(mu)^2)
     # a warm start that fails falls back on the settings as given
     fit <- tryCatch(
       fit_given(v, utils::modifyList(settings, warm(fit))),
       error = function(e) fit_given(v, settings)
     )
     mu_new <- stats::fitted(fit)
-    change <- max(abs(mu_new - mu) / abs(mu))
+    change <- max((abs(mu_new - mu) / abs(mu))[mu > 0])
     mu <- mu_new
     if (change < tol) {
       converged <- TRUE
@@ -203,6 +210,8 @@ fit_with_scatter <- function(
   fit$settings <- utils::modifyList(settings, list(variance = variance))
   variance$scatter_sd <- g
   fit$variance <- variance
+  # the call of the fitting function, not of the last round's fit
+  fit$call <- sys.call(-1)
   fit
 }
 
@@ -222,7 +231,7 @@ fit_with_scatter <- function(
 scatter_limits <- function(object, new_stage, conflev, predlev, pred_sd) {
   # the weighted fit behind this one: the same model, with variances given
   inner <- object
-  inner$settings$variance <- var_spec(1 / object$weights_used)
+  inner$settings$variance <- var_spec(var = 1 / object$weights_used)
   inner$variance <- inner$settings$variance
   level <- 0.95
   out <- stats::predict(inner, new_stage = new_stage, conflev = level)

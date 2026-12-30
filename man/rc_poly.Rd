@@ -4,7 +4,16 @@
 \alias{rc_poly}
 \title{Fit polynomial rating curve}
 \usage{
-rc_poly(discharge, stage, ..., data = NULL, degree = 2, variance = var_const())
+rc_poly(
+  discharge,
+  stage,
+  ...,
+  data = NULL,
+  date = NULL,
+  na_action = c("error", "drop"),
+  degree = 2,
+  variance = var_prop()
+)
 }
 \arguments{
 \item{discharge}{<\code{\link[rlang:args_data_masking]{data-masking}}> Discharge: a
@@ -19,11 +28,23 @@ to be named in full.}
 \item{data}{Optional data frame in which \code{discharge} and \code{stage} are
 evaluated.}
 
+\item{date}{Optionally, the date of each gauging: a vector of dates or
+date-times, or a column of \code{data}. It plays no part in the fit, and
+is kept with the gaugings, so that \code{\link[=plot_time]{plot_time()}} can show residuals
+over time and \link[=plot.rating_curve]{plot()} can colour the gaugings by
+month.}
+
+\item{na_action}{What to do with a gauging whose stage or discharge is
+missing, or whose variance is, under \code{\link[=var_spec]{var_spec()}}: \code{"error"} (the
+default) stops, and says how many there are; \code{"drop"} fits without
+them, and says so in a message.}
+
 \item{degree}{Polynomial degree; positive whole number. Default 2.}
 
 \item{variance}{\ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#experimental}{\figure{lifecycle-experimental.svg}{options: alt='[Experimental]'}}}{\strong{[Experimental]}} How the variance of
-the gaugings about the curve is modelled: \code{var_const()} (or \code{"const"}, the default), \code{var_prop()} (or
-\code{"prop"}), or \code{var_spec()} with the variances. See \link{variance}.}
+the gaugings about the curve is modelled: \code{var_prop()} (or \code{"prop"},
+the default), \code{var_const()} (or \code{"const"}), or \code{var_spec()} with
+each gauging's uncertainty. See \link{variance}.}
 }
 \value{
 An \code{rc_poly} object; see \link{rating_curve} for its contents. The

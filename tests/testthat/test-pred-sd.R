@@ -18,19 +18,19 @@ test_that("pred_sd is the standard deviation behind the prediction limits", {
       stage,
       data = thompson,
       variance = "prop",
-      kstart = 2
+      breakpoint_start = 2
     )
   )
   for (f in fits) {
     out <- predict(f, new_stage = at, predlev = 0.9, pred_sd = TRUE)
-    expect_named(out, c("stage", "fit", "pi_lwr", "pi_upr", "pred_sd"))
+    expect_named(out, c("stage", "fit", "pi_lwr", "pi_upr", "pred_sd", "extrapolated"))
     quantile <- qt(0.95, df = residual_df(f))
     expect_equal(out$pred_sd, (out$pi_upr - out$fit) / quantile)
     # the same without the limits, and absent unless asked for
     alone <- predict(f, new_stage = at, pred_sd = TRUE)
-    expect_named(alone, c("stage", "fit", "pred_sd"))
+    expect_named(alone, c("stage", "fit", "pred_sd", "extrapolated"))
     expect_equal(alone$pred_sd, out$pred_sd)
-    expect_named(predict(f, new_stage = at), c("stage", "fit"))
+    expect_named(predict(f, new_stage = at), c("stage", "fit", "extrapolated"))
   }
 })
 
@@ -69,7 +69,7 @@ test_that("a fit on the log scale gives the lognormal's pred_sd", {
 
 test_that("pred_sd is NA for a fit with no prediction limits", {
   known <- thompson[!is.na(thompson$uncertainty_pct), ]
-  spec <- var_spec((known$uncertainty_pct / 100 * known$discharge / 2)^2)
+  spec <- var_spec(sd = known$uncertainty_pct / 100 * known$discharge / 2)
   fits <- list(
     rc_loess(discharge, stage, data = thompson),
     rc_powerlaw(discharge, stage, data = known, variance = spec),
@@ -79,7 +79,7 @@ test_that("pred_sd is NA for a fit with no prediction limits", {
     expect_no_message(
       out <- predict(f, new_stage = c(2, 6), pred_sd = TRUE)
     )
-    expect_named(out, c("stage", "fit", "pred_sd"))
+    expect_named(out, c("stage", "fit", "pred_sd", "extrapolated"))
     expect_true(all(is.na(out$pred_sd)))
   }
 })
@@ -92,7 +92,7 @@ test_that("pred_sd comes back NA for an NA stage", {
     predict(fit, new_stage = c(2, 6), pred_sd = TRUE)$pred_sd
   )
   all_na <- predict(fit, new_stage = NA_real_, pred_sd = TRUE)
-  expect_named(all_na, c("stage", "fit", "pred_sd"))
+  expect_named(all_na, c("stage", "fit", "pred_sd", "extrapolated"))
 })
 
 test_that("the bootstrap gives its own pred_sd", {
@@ -101,14 +101,14 @@ test_that("the bootstrap gives its own pred_sd", {
     stage,
     data = thompson,
     variance = "prop",
-    kstart = 2
+    breakpoint_start = 2
   )
   boot <- function(...) {
     set.seed(1)
-    predict(two, new_stage = c(1.5, 6), method = "boot", B = 20, ...)
+    predict(two, new_stage = c(1.5, 6), method = method_boot(B = 20), ...)
   }
   out <- boot(predlev = 0.9, pred_sd = TRUE)
-  expect_named(out, c("stage", "fit", "pi_lwr", "pi_upr", "pred_sd"))
+  expect_named(out, c("stage", "fit", "pi_lwr", "pi_upr", "pred_sd", "extrapolated"))
   quantile <- qt(0.95, df = residual_df(two))
   expect_equal(out$pred_sd, (out$pi_upr - out$fit) / quantile)
   # asking for it does not change the limits

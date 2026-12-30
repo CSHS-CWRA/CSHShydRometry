@@ -2,8 +2,6 @@
 % Please edit documentation in R/priors.R
 \name{priors}
 \alias{priors}
-\alias{priors_1seg}
-\alias{priors_2seg}
 \alias{prior_flat}
 \alias{prior_normal}
 \alias{prior_lognormal}
@@ -13,10 +11,6 @@
 \alias{print.rc_priors}
 \title{Priors for Bayesian rating curves}
 \usage{
-priors_1seg(control = control_powerlaw())
-
-priors_2seg(lower = control_powerlaw(), upper = control_powerlaw())
-
 prior_flat(positive = FALSE)
 
 prior_normal(mean, sd)
@@ -32,9 +26,6 @@ prior_uniform(min, max)
 \method{print}{rc_priors}(x, ...)
 }
 \arguments{
-\item{control, lower, upper}{A hydraulic control for the segment, from
-one of the \link{controls} functions. The default knows nothing.}
-
 \item{positive}{Whether the flat prior covers the positive numbers
 only.}
 
@@ -50,8 +41,6 @@ for a lognormal prior; its median is \code{exp(meanlog)}.}
 \item{...}{Ignored.}
 }
 \value{
-\code{priors_1seg()} and \code{priors_2seg()} return a list of priors with
-class \code{"rc_priors"}, whose entries can be replaced.
 \code{prior_normal()}, \code{prior_lognormal()} and \code{prior_uniform()} return
 an object of class \code{"rc_prior"}, a list of the \code{family} and its
 parameters, \code{pars}. \code{prior_flat()} returns an object of class
@@ -59,63 +48,58 @@ parameters, \code{pars}. \code{prior_flat()} returns an object of class
 }
 \description{
 The Bayesian fitting functions, \code{\link[=rc_powerlaw_bayes]{rc_powerlaw_bayes()}} and
-\code{\link[=rc_powerlaw2_bayes]{rc_powerlaw2_bayes()}}, take a prior for each parameter of the
-curve. \code{priors_1seg()} and \code{priors_2seg()} assemble them from what is
-known of each segment's hydraulic control; see \link{controls}. A prior can
-also be given for a parameter directly, in a list named as \code{\link[=coef]{coef()}}
-names the parameters: \code{a}, \code{b} and \code{c} for one segment, and \code{a1}, \code{b1},
-\code{c1}, \code{a2}, \code{b2} and \code{k} for two.
+\code{\link[=rc_powerlaw2_bayes]{rc_powerlaw2_bayes()}}, take a prior for the curve: a hydraulic
+control, whose own arguments are priors; see \link{controls}. Each of
+those is one of:
 }
 \details{
-A prior is one of:
 \itemize{
 \item a distribution: \code{prior_normal()}, \code{prior_lognormal()} or
 \code{prior_uniform()}, or what \code{\link[=elicit]{elicit()}} returns;
 \item a single number, to hold the parameter fixed at it;
 \item \code{prior_flat()}, for no information: every value is as likely as any
-other, or with \code{positive = TRUE}, every positive value;
+other, or with \code{positive = TRUE}, every positive value.
 }
 }
 \section{Defaults}{
 
-The defaults are the defaults of \code{\link[=control_powerlaw]{control_powerlaw()}}'s arguments,
-and are deliberately vague. A parameter left out of a list gets the
-same. The fit names the parameters left at their defaults, in a
-message.
-\itemize{
-\item coefficients (\code{a}): \code{prior_flat(positive = TRUE)};
-\item exponents (\code{b}): \code{prior_uniform(0, 4)};
-\item the offset of the lower segment (\code{c}, \code{c1}) and the breakpoint
-(\code{k}): \code{prior_flat()}.
-}
+The defaults are those of the arguments, and are deliberately vague:
+they are \code{\link[=control_generic]{control_generic()}}'s. The fit names the parameters of the
+curve left at their defaults, in a message.
 }
 
-\section{A flat prior on the breakpoint}{
+\section{The scatter}{
 
-A flat prior says every stage is as likely as the next, without limit.
-Where the gaugings locate the breakpoint, that is enough. Where they do
-not, there is nothing to hold it: above the highest gauging, or below
-the lowest, the gaugings say nothing of the breakpoint, so every stage
-out to infinity stays as probable as the next, and the sampler wanders
-off. No other way of writing the curve avoids this. The fit warns if
-the breakpoint leaves the gauged stages under a flat prior. A prior
-with limits, such as \code{prior_uniform(0.5, 3)} from the height of the
-banks, lets the breakpoint lie beyond the gaugings: there the fit
-returns that prior, as it should.
+The scatter of the gaugings about the curve has parameters too. Their
+priors are flat over the positive numbers, and cannot yet be changed:
+nothing is assumed of how much the gaugings scatter. A fit records
+them with the curve's priors, in \code{fit$priors}, by the names of the
+standard deviation they give a gauging: \code{sd} under \code{\link[=var_const]{var_const()}};
+\code{scale} under \code{\link[=var_prop]{var_prop()}}, where it is \code{scale * discharge}; and
+\code{intercept} and \code{scale} under \code{\link[=var_linear]{var_linear()}}, where it is
+\code{intercept + scale * discharge}.
+}
+
+\section{The breakpoint needs a prior}{
+
+\code{\link[=rc_powerlaw2_bayes]{rc_powerlaw2_bayes()}} refuses a flat prior for the breakpoint, the
+\code{activation} of its upper control. A flat prior says every stage is as
+likely as the next, without limit. Above the highest gauging, or below
+the lowest, the gaugings say nothing of the breakpoint either, so
+every stage out to infinity stays as probable as the next, and the
+sampler wanders off. No other way of writing the curve avoids this.
+Any prior with limits will do, however wide: \code{prior_uniform(0.5, 3)}
+from the height of the banks, say. It also lets the breakpoint lie
+beyond the gaugings, where the fit returns that prior, as it should.
 }
 
 \examples{
-priors_1seg(control_channel_rect(
-  activation = elicit(-1.5, -0.5, family = "normal"),
-  width = elicit(60, 90, family = "normal"),
-  slope = elicit(0.0005, 0.002, family = "normal"),
-  roughness = elicit(20, 40, family = "normal")
-))
+prior_normal(1.67, 0.025)
+prior_uniform(0, 4)
+prior_flat(positive = TRUE)
 
-# a prior given for a parameter directly
-p <- priors_2seg()
-p$b2 <- prior_normal(1.67, 0.025)
-p
+# a control's arguments are priors
+control_generic(exponent = prior_normal(1.67, 0.025))
 }
 \seealso{
 \link{controls}, \code{\link[=elicit]{elicit()}}

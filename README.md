@@ -42,16 +42,31 @@ plot(stage ~ discharge, data = thompson)
 
 The classic rating curve is a power law, $Q = a (h - c)^b$, relating
 discharge $Q$ to stage $h$, where $c$ is the offset: the stage at which
-the flow would stop. `rc_powerlaw()` fits it by least squares. These
-gaugings scatter more at higher flows, so we let the standard deviation
-of the scatter grow in proportion to the flow, with `variance = "prop"`:
+the flow would stop. `rc_powerlaw()` fits it by least squares, taking
+the gaugings to scatter in proportion to the flow, as these do:
 
 ``` r
-fit <- rc_powerlaw(discharge, stage, data = thompson, variance = "prop")
-coef(fit)
-#>         a         b         c 
-#> 52.465113  1.880142 -1.303677
+fit <- rc_powerlaw(discharge, stage, data = thompson)
+fit
+#> Call:
+#> rc_powerlaw(discharge, stage, data = thompson)
+#> 
+#> Curve: discharge = a (stage - c)^b
+#>   Estimate Std. Error
+#> a    52.47      4.866
+#> b    1.880    0.03768
+#> c   -1.304    0.07705
+#> 
+#> Scatter: standard deviation of a gauging = scale * discharge
+#>       Estimate
+#> scale  0.04013
+#> 
+#> 93 gaugings depart from the curve by 3.9% (root mean square).
 ```
+
+Printing a fit shows the curve it estimated, how the gaugings scatter
+about it, and how far they depart from it. `coef(fit)` gives the
+estimates alone.
 
 ## Confidence and prediction limits
 
@@ -60,16 +75,16 @@ confidence level to get limits for the curve itself, and a prediction
 level to get limits for a new gauging:
 
 ``` r
-predict(fit, new_stage = c(1, 3, 6), conflev = 0.95, predlev = 0.95)
-#> # A tibble: 3 × 6
-#>   stage   fit ci_lwr ci_upr pi_lwr pi_upr
-#>   <dbl> <dbl>  <dbl>  <dbl>  <dbl>  <dbl>
-#> 1     1  252.   249.   255.   232.   272.
-#> 2     3  816.   806.   826.   750.   882.
-#> 3     6 2205.  2178.  2232.  2027.  2383.
+predict(fit, c(1, 3, 6), conflev = 0.95, predlev = 0.95)
+#> # A tibble: 3 × 7
+#>   stage   fit ci_lwr ci_upr pi_lwr pi_upr extrapolated
+#>   <dbl> <dbl>  <dbl>  <dbl>  <dbl>  <dbl> <lgl>       
+#> 1     1  252.   249.   255.   232.   272. FALSE       
+#> 2     3  816.   806.   826.   750.   882. FALSE       
+#> 3     6 2205.  2178.  2232.  2027.  2383. FALSE
 ```
 
-Leave out `new_stage` to cover the range of the gaugings, which is handy
+Leave out the stages to cover the range of the gaugings, which is handy
 for plotting:
 
 ``` r
@@ -102,22 +117,17 @@ changes one line:
 different models line up:
 
 ``` r
-fit_poly <- rc_poly(
-  discharge,
-  stage,
-  data = thompson,
-  variance = "prop"
-)
-predict(fit, new_stage = 3, conflev = 0.95)
-#> # A tibble: 1 × 4
-#>   stage   fit ci_lwr ci_upr
-#>   <dbl> <dbl>  <dbl>  <dbl>
-#> 1     3  816.   806.   826.
-predict(fit_poly, new_stage = 3, conflev = 0.95)
-#> # A tibble: 1 × 4
-#>   stage   fit ci_lwr ci_upr
-#>   <dbl> <dbl>  <dbl>  <dbl>
-#> 1     3  812.   802.   821.
+fit_poly <- rc_poly(discharge, stage, data = thompson)
+predict(fit, 3, conflev = 0.95)
+#> # A tibble: 1 × 5
+#>   stage   fit ci_lwr ci_upr extrapolated
+#>   <dbl> <dbl>  <dbl>  <dbl> <lgl>       
+#> 1     3  816.   806.   826. FALSE
+predict(fit_poly, 3, conflev = 0.95)
+#> # A tibble: 1 × 5
+#>   stage   fit ci_lwr ci_upr extrapolated
+#>   <dbl> <dbl>  <dbl>  <dbl> <lgl>       
+#> 1     3  812.   802.   821. FALSE
 ```
 
 ## Two-segment curves
@@ -127,14 +137,14 @@ channel onto a floodplain, one power law is not enough. `rc_powerlaw2()`
 fits two power laws that meet at a breakpoint stage, estimated along
 with them. The Ardèche at Sauze, from the RBaM package, is such a river;
 each of its gaugings comes with a reported standard uncertainty, which
-gives its variance:
+`var_spec()` takes as `sd`:
 
 ``` r
 sauze <- sauze()
 fit2 <- rc_powerlaw2(
   discharge, stage,
   data = sauze,
-  variance = var_spec(sauze$uncertainty_sd^2)
+  variance = var_spec(sd = sauze$uncertainty_sd)
 )
 
 plot(stage ~ discharge, data = sauze, col = "grey50")
@@ -160,10 +170,30 @@ them:
 fit3 <- rc_powerlaw2(
   discharge, stage,
   data = sauze,
-  variance = var_spec(sauze$uncertainty_sd^2) + var_prop()
+  variance = var_spec(sd = sauze$uncertainty_sd) + var_prop()
 )
-fit3$variance
-#> Variance: specified, for 38 gaugings, plus scatter with standard deviation proportional to the flow (estimated: 0 + 0.0573 * flow)
+fit3
+#> Call:
+#> rc_powerlaw2(discharge, stage, data = sauze, variance = var_spec(sd = sauze$uncertainty_sd) + 
+#>     var_prop())
+#> 
+#> Curve: discharge = a1 (stage - c1)^b1 below the breakpoint k, and
+#>   a2 (stage - c2)^b2 above it
+#>    Estimate Std. Error
+#> a1    44.06      3.643
+#> b1    1.726     0.1299
+#> c1  -0.4520    0.04299
+#> a2    323.4           
+#> b2    1.121     0.2107
+#> c2    1.096     0.3325
+#> k     1.610           
+#> 
+#> Scatter: each gauging's variance as given to var_spec(), plus that of
+#>   a standard deviation = scale * discharge
+#>       Estimate
+#> scale  0.05733
+#> 
+#> 38 gaugings depart from the curve by 7.7% (root mean square).
 ```
 
 Such a fit has prediction limits, which `var_spec()` alone does not.
@@ -179,32 +209,31 @@ done by BaM, a separate program: install the RBaM package, then run
 
 ``` r
 set.seed(1)
-priors <- priors_2seg(
-  lower = control_powerlaw(
-    activation = elicit(-1.5, 0, family = "normal"),
-    coefficient = elicit(10, 250, family = "lognormal"),
-    exponent = elicit(1.4, 1.6, family = "normal")
-  ),
-  upper = control_channel_rect(
-    activation = elicit(0, 2, family = "normal")
-  )
+riffle <- control_generic(
+  activation = elicit(-1.5, 0, family = "normal"),
+  coefficient = elicit(10, 250, family = "lognormal"),
+  exponent = elicit(1.4, 1.6, family = "normal")
+)
+channel <- control_channel_rect(
+  activation = elicit(0, 2, family = "normal")
 )
 fit_bayes <- rc_powerlaw2_bayes(
   discharge, stage,
   data = sauze,
-  priors = priors,
-  variance = var_spec(sauze$uncertainty_sd^2) + var_linear()
+  variance = var_spec(sd = sauze$uncertainty_sd) + var_linear(),
+  control_lower = riffle,
+  control_upper = channel
 )
 #> Default priors used:
-#>   a2  flat, positive
-#> Give your own where you can; see ?priors.
-predict(fit_bayes, new_stage = c(0, 2, 5), conflev = 0.95)
-#> # A tibble: 3 × 4
-#>   stage    fit ci_lwr ci_upr
-#>   <dbl>  <dbl>  <dbl>  <dbl>
-#> 1     0   11.7   10.1   12.4
-#> 2     2  304.   282.   320. 
-#> 3     5 1575.  1456.  1717.
+#>   a2 flat, positive
+#> Give your own where you can; see ?controls.
+predict(fit_bayes, c(0, 2, 5), conflev = 0.95)
+#> # A tibble: 3 × 5
+#>   stage    fit  ci_lwr ci_upr extrapolated
+#>   <dbl>  <dbl>   <dbl>  <dbl> <lgl>       
+#> 1     0   11.5    9.68   12.5 FALSE       
+#> 2     2  307.   279.    321.  FALSE       
+#> 3     5 1538.  1459.   1715.  FALSE
 ```
 
 The message names the prior left to its default. See

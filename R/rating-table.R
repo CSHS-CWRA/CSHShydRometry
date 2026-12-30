@@ -31,14 +31,14 @@
 #' @return A tibble with one row per stage, and columns:
 #' \describe{
 #'   \item{stage}{The stage.}
-#'   \item{discharge}{The discharge on the curve; `NaN` below the stage at
-#'     which a power law reaches zero flow.}
+#'   \item{discharge}{The discharge on the curve; zero at or below the
+#'     offset of a power law.}
 #'   \item{ci_lwr, ci_upr, pi_lwr, pi_upr}{Limits, where asked for; see
 #'     [predict()].}
 #'   \item{extrapolated}{`TRUE` where the stage is outside the gaugings.}
 #' }
 #' @examples
-#' fit <- rc_powerlaw(discharge, stage, data = thompson, variance = "prop")
+#' fit <- rc_powerlaw(discharge, stage, data = thompson)
 #' rating_table(fit, by = 0.01)
 #' rating_table(fit, n = 10)
 #'
@@ -90,6 +90,5 @@ rating_table <- function(
   }
   out <- stats::predict(object, new_stage = stage, ...)
   names(out)[names(out) == "fit"] <- "discharge"
-  out$extrapolated <- stage < gauged[1] | stage > gauged[2]
   out
 }

@@ -44,13 +44,26 @@
 #'   or an expression evaluated in `data`, such as a column name.
 #' @param data Optional data frame in which `discharge` and `stage` are
 #'   evaluated.
+#' @param date Optionally, the date of each gauging: a vector of dates or
+#'   date-times, or a column of `data`. It plays no part in the fit, and
+#'   is kept with the gaugings, so that [plot_time()] can show residuals
+#'   over time and [plot()][plot.rating_curve] can colour the gaugings by
+#'   month.
+#' @param na_action What to do with a gauging whose stage or discharge is
+#'   missing: `"error"` (the default) stops, and says how many there are;
+#'   `"drop"` fits without them, and says so in a message.
 #' @param ... Must be empty. Present so that every argument after it has
 #'   to be named in full.
 #' @param offset The offset, \eqn{c} in the formula: `NULL` (the default) to
 #'   estimate it, or a known value, below every gauged stage, to hold it
 #'   fixed.
-#' @param control Settings for [stats::nls()], as from [stats::nls.control()].
+#' @param nls_control Settings for [stats::nls()], as from [stats::nls.control()].
 #'   Used only when the offset is estimated.
+#' @section Gaugings of no flow:
+#' A gauging with a discharge of zero has no logarithm, and is exact on
+#' this scale: it holds the offset at or above its stage. See "Gaugings
+#' of no flow" in [rc_powerlaw()].
+#'
 #' @return An `rc_powerlaw_log` object; see [rating_curve] for its contents. The
 #'   back-transformed coefficient `a` estimates the geometric mean discharge;
 #'   `a_corrected` holds two bias-corrected versions for the arithmetic mean:
@@ -80,8 +93,10 @@ rc_powerlaw_log <- function(
   stage,
   ...,
   data = NULL,
+  date = NULL,
+  na_action = c("error", "drop"),
   offset = NULL,
-  control = stats::nls.control(maxiter = 1000, tol = 1e-6)
+  nls_control = stats::nls.control(maxiter = 1000, tol = 1e-6)
 ) {
   # discharge and stage may name columns of `data`, or be vectors
   if ("variance" %in% names(match.call(expand.dots = FALSE)$...)) {
@@ -96,15 +111,34 @@ rc_powerlaw_log <- function(
   }
   rlang::check_dots_empty()
   checkmate::assert_data_frame(data, null.ok = TRUE)
+  rlang::check_required(discharge)
+  rlang::check_required(stage)
   discharge <- rlang::eval_tidy(rlang::enquo(discharge), data)
   stage <- rlang::eval_tidy(rlang::enquo(stage), data)
+  date <- rlang::eval_tidy(rlang::enquo(date), data)
+  if (!is.null(date)) {
+    return(fit_keeping_dates(rc_powerlaw_log, as.list(environment())))
+  }
   checkmate::assert_numeric(discharge, min.len = 1L)
   checkmate::assert_numeric(stage, len = length(discharge))
   checkmate::assert_number(offset, null.ok = TRUE, finite = TRUE)
-  checkmate::assert_list(control, names = "named")
-  qh <- drop_incomplete(discharge, stage)
+  checkmate::assert_list(nls_control, names = "named")
+  na_action <- rlang::arg_match(na_action)
+  keep <- usable_gaugings(discharge, stage, NULL, na_action)
+  qh <- drop_incomplete(discharge[keep], stage[keep])
   discharge <- qh$discharge
   stage <- qh$stage
+  check_discharge(discharge)
+  check_enough_gaugings(sum(discharge > 0), if (is.null(offset)) 3L else 2L)
+  if (any(discharge == 0)) {
+    # a gauging of no flow has no logarithm: it bounds the offset
+    return(fit_above_no_flow(
+      rc_powerlaw_log,
+      discharge,
+      stage,
+      settings = list(offset = offset, nls_control = nls_control)
+    ))
+  }
   c <- offset
   if (is.null(c)) {
     # starting estimates from a straight line on the log-log scale
@@ -118,7 +152,7 @@ rc_powerlaw_log <- function(
         b1 = unname(stats::coef(lm_mod)[2]),
         c = cstart
       ),
-      control = control
+      control = nls_control
     )
     coefs <- stats::coef(mod)
     log_a <- coefs[["b0"]]
@@ -143,10 +177,11 @@ rc_powerlaw_log <- function(
   a_nbc <- a * exp(0.5 * rse^2)
   a_dbc <- (a / length(resids)) * sum(exp(resids))
   outlist <- list(
+    call = sys.call(),
     gaugings = tibble::as_tibble(qh),
     curve_parameters = list(a = a, b = b, c = c),
     a_corrected = c(nbc = a_nbc, dbc = a_dbc),
-    settings = list(offset = offset, control = control),
+    settings = list(offset = offset, nls_control = nls_control),
     rse = rse,
     model = mod
   )
@@ -158,94 +193,85 @@ rc_powerlaw_log <- function(
 #' @export
 predict.rc_powerlaw_log <- function(
   object,
-  ...,
   new_stage = NULL,
+  ...,
   conflev = NULL,
   predlev = NULL,
   pred_sd = FALSE,
-  method = c("delta", "boot")
+  method = method_delta()
 ) {
-  method <- rlang::arg_match(method)
+  method <- resolve_method(method)
   checkmate::assert_flag(pred_sd)
   checkmate::assert_number(conflev, null.ok = TRUE, lower = 0, upper = 1)
   checkmate::assert_number(predlev, null.ok = TRUE, lower = 0, upper = 1)
-  if (anyNA(new_stage)) {
-    return(predict_at_present(
-      new_stage,
-      conflev,
-      predlev,
-      pred_sd = pred_sd,
-      compute = function(stage) {
-        stats::predict(
+  rlang::check_dots_empty()
+  predict_rows(
+    object,
+    new_stage,
+    conflev,
+    predlev,
+    pred_sd,
+    dry = method$name == "delta",
+    compute = function(new_stage) {
+      if (method$name == "boot") {
+        return(boot_limits(
           object,
-          new_stage = stage,
+          new_stage = new_stage,
           conflev = conflev,
           predlev = predlev,
           pred_sd = pred_sd,
-          method = method,
-          ...
-        )
+          settings = method
+        ))
       }
-    ))
-  }
-  if (method == "boot") {
-    return(boot_limits(
-      object,
-      new_stage = new_stage,
-      conflev = conflev,
-      predlev = predlev,
-      pred_sd = pred_sd,
-      ...
-    ))
-  }
-  rlang::check_dots_empty()
-  stage <- if (is.null(new_stage)) stage_grid(object) else new_stage
-  # NA stages are allowed, and come back as NA rows; Inf is an error
-  checkmate::assert_numeric(
-    stage,
-    min.len = 1,
-    finite = TRUE,
-    any.missing = TRUE
-  )
-  stage_df <- data.frame(stage = stage)
-  mod <- object[["model"]]
-  # limits on the log scale, back-transformed; with c estimated, investr
-  # accounts for its uncertainty, while with c known an lm does the job
-  log_limits <- function(interval, level) {
-    lims <- if (inherits(mod, "nls")) {
-      investr::predFit(
-        mod,
-        newdata = stage_df,
-        interval = interval,
-        level = level
+      stage <- if (is.null(new_stage)) stage_grid(object) else new_stage
+      # NA stages are allowed, and come back as NA rows; Inf is an error
+      checkmate::assert_numeric(
+        stage,
+        min.len = 1,
+        finite = TRUE,
+        any.missing = TRUE
       )
-    } else {
-      stats::predict(
-        mod,
-        newdata = stage_df,
-        interval = interval,
-        level = level
+      stage_df <- data.frame(stage = stage)
+      mod <- object[["model"]]
+      # limits on the log scale, back-transformed; with c estimated, investr
+      # accounts for its uncertainty, while with c known an lm does the job
+      log_limits <- function(interval, level) {
+        lims <- if (inherits(mod, "nls")) {
+          investr::predFit(
+            mod,
+            newdata = stage_df,
+            interval = interval,
+            level = level
+          )
+        } else {
+          stats::predict(
+            mod,
+            newdata = stage_df,
+            interval = interval,
+            level = level
+          )
+        }
+        exp(lims[, c("lwr", "upr"), drop = FALSE])
+      }
+      out_df <- data.frame(
+        stage = stage,
+        fit = unname(exp(stats::predict(mod, newdata = stage_df)))
       )
+      if (!is.null(conflev)) {
+        ci_mat <- log_limits("confidence", conflev)
+        colnames(ci_mat) <- c("ci_lwr", "ci_upr")
+        out_df <- cbind(out_df, as.data.frame(ci_mat))
+      }
+      if (!is.null(predlev)) {
+        pi_mat <- log_limits("prediction", predlev)
+        colnames(pi_mat) <- c("pi_lwr", "pi_upr")
+        out_df <- cbind(out_df, as.data.frame(pi_mat))
+      }
+      out_df <- tibble::as_tibble(out_df)
+      if (pred_sd) {
+        out_df <- add_pred_sd(out_df, object)
+      }
+      out_df
     }
-    exp(lims[, c("lwr", "upr"), drop = FALSE])
-  }
-  out_df <- data.frame(
-    stage = stage,
-    fit = unname(exp(stats::predict(mod, newdata = stage_df)))
   )
-  if (!is.null(conflev)) {
-    ci_mat <- log_limits("confidence", conflev)
-    colnames(ci_mat) <- c("ci_lwr", "ci_upr")
-    out_df <- cbind(out_df, as.data.frame(ci_mat))
-  }
-  if (!is.null(predlev)) {
-    pi_mat <- log_limits("prediction", predlev)
-    colnames(pi_mat) <- c("pi_lwr", "pi_upr")
-    out_df <- cbind(out_df, as.data.frame(pi_mat))
-  }
-  out_df <- tibble::as_tibble(out_df)
-  if (pred_sd) {
-    out_df <- add_pred_sd(out_df, object)
-  }
-  out_df
 }

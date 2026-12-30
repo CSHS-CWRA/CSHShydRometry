@@ -55,18 +55,21 @@ usually fitted to gaugings from one period of stable conditions.
 
 One way to check is to fit a model to the entire dataset and see whether
 the gaugings systematically miss the curve over time. We'll build that model
-here with `rc_powerlaw_log()`, which is explained below. What matters here
-are its residuals, which are on the log scale, so multiplied by 100 they are
-roughly percentage departures from the curve.
+here with `rc_powerlaw_log()`, which is explained below. A fit that is
+given the `date` of each gauging can plot its residuals in date order with
+`plot_time()`. Colouring by month shows where each gauging falls in the
+year.
 
 ```{r}
-fit_all <- rc_powerlaw_log(discharge, stage, data = thompson)
-departure <- residuals(fit_all)
-
-plot(thompson$date, 100 * departure,
-     xlab = "Date of gauging", ylab = "Departure from the curve (%)")
-abline(h = 0, col = "grey")
-lines(lowess(thompson$date, 100 * departure, f = 0.3), lwd = 2)
+fit_all <- rc_powerlaw_log(
+  discharge,
+  stage,
+  data = thompson,
+  date = date
+)
+plot_time(fit_all, what = "percent", colour_by = "month")
+departure <- residuals(fit_all, type = "percent")
+lines(lowess(thompson$date, departure, f = 0.3), lwd = 2)
 ```
 
 The curve's error depends on when the gaugings were made: its predictions
@@ -151,22 +154,11 @@ fit <- rc_powerlaw(discharge, stage, data = thompson)
 coef(fit)
 ```
 
-To improve the least squares estimation, the `variance` argument lets you
-specify how you think the scatter changes with the flow. By default it is
-the same at every flow (`var_const()`). With `var_prop()` its standard
-deviation is assumed proportional to the flow, which suits the Thompson
-gaugings better. Either way, the fit weights each gauging by the reciprocal
-of its variance.
-
-```{r}
-fit_prop <- rc_powerlaw(
-  discharge,
-  stage,
-  data = thompson,
-  variance = var_prop()
-)
-coef(fit_prop)
-```
+The `variance` argument says how you think the scatter changes with the
+flow, and the fit weights each gauging by the reciprocal of its variance.
+By default the standard deviation is proportional to the flow
+(`var_prop()`), which is how gaugings usually scatter, the Thompson's
+included.
 
 It's worth knowing about the extra gymnastics this takes. When we say that
 the standard deviation of the flow is proportional to the flow itself, we
@@ -179,8 +171,25 @@ reweighted least squares" (IRLS). Here is the number of iterations it
 took:
 
 ```{r}
-fit_prop$irls$iterations
+fit$irls$iterations
 ```
+
+With `var_const()` the scatter is taken to be the same at every flow,
+which is ordinary least squares:
+
+```{r}
+fit_const <- rc_powerlaw(
+  discharge,
+  stage,
+  data = thompson,
+  variance = var_const()
+)
+coef(fit_const)
+```
+
+The estimates differ, the offset most. With every gauging weighted
+alike, the largest flows decide the curve, at the expense of the low
+stages.
 
 `var_power()` goes one step further than `var_prop()`, and estimates the
 power of the flow to which the scatter is proportional:
@@ -192,10 +201,11 @@ fit_power <- rc_powerlaw(
   data = thompson,
   variance = var_power()
 )
-fit_power$variance$exponent
+fit_power
 ```
 
-An estimated power close to 1 supports `var_prop()`. The estimate can be
+The standard deviation of a gauging is `scale * discharge^power`, and
+an estimated `power` close to 1 supports `var_prop()`. The estimate can be
 unstable with few gaugings, so compare it with the fit under `var_prop()`.
 
 When each gauging comes with its own reported uncertainty, `var_spec()` uses
@@ -229,8 +239,8 @@ Which of the two you want depends on what the discharge record is for:
   volumes or loads, you want the arithmetic mean. A curve for the geometric
   mean understates every one of these by the same factor, and averaging
   over more days does not remove it. The simplest way to get the arithmetic
-  mean is to fit on the original scale with `variance = "prop"`, as above,
-  which assumes the same scatter as the log scale does.
+  mean is to fit on the original scale with `rc_powerlaw()`, as above,
+  whose default assumes the same scatter as the log scale does.
 - For one discharge at one time, the geometric mean is a fair "typical"
   value: when the scatter on the log scale is symmetric it is also the
   median, so the discharge is as likely to be above the curve as below it.
@@ -267,7 +277,7 @@ stages:
 
 ```{r}
 at <- c(1, 4, 8)
-predict(fit_prop, new_stage = at)
+predict(fit, new_stage = at)
 predict(fit_cubic, new_stage = at)
 ```
 
@@ -277,19 +287,19 @@ label each row with its model:
 
 ```r
 dplyr::bind_rows(
-  power_prop = predict(fit_prop, new_stage = at),
+  power_prop = predict(fit, new_stage = at),
   cubic = predict(fit_cubic, new_stage = at),
   .id = "model"
 )
-#> # A tibble: 6 × 3
-#>   model      stage   fit
-#>   <chr>      <dbl> <dbl>
-#> 1 power_prop     1  252.
-#> 2 power_prop     4 1208.
-#> 3 power_prop     8 3476.
-#> 4 cubic          1  249.
-#> 5 cubic          4 1226.
-#> 6 cubic          8 3399.
+#> # A tibble: 6 × 4
+#>   model      stage   fit extrapolated
+#>   <chr>      <dbl> <dbl> <lgl>
+#> 1 power_prop     1  252. FALSE
+#> 2 power_prop     4 1208. FALSE
+#> 3 power_prop     8 3476. FALSE
+#> 4 cubic          1  249. FALSE
+#> 5 cubic          4 1226. FALSE
+#> 6 cubic          8 3398. FALSE
 ```
 
 Without `new_stage`, `predict()` covers the range of the gaugings, which
@@ -298,7 +308,7 @@ makes it easy to draw the curves:
 ```{r}
 plot(stage ~ discharge, data = thompson, col = "grey50",
      xlab = "Discharge (m³/s)", ylab = "Stage (m)")
-lines(stage ~ fit, data = predict(fit_prop), lwd = 2)
+lines(stage ~ fit, data = predict(fit), lwd = 2)
 lines(stage ~ fit, data = predict(fit_log), lwd = 2, lty = 2)
 lines(stage ~ fit, data = predict(fit_cubic), lwd = 2, lty = 3)
 legend("bottomright", c("Power law, var_prop()", "Power law, log scale",
@@ -328,7 +338,7 @@ plot(
 )
 ```
 
-The reported uncertainties give the variances directly, through `var_spec()`.
+The reported uncertainties go to `var_spec()`, as standard deviations.
 Below the breakpoint, $h < k$, the curve is a single power law,
 $Q = a_1 (h - c_1)^{b_1}$. How the two segments combine above it, $h \ge k$,
 is set by `combine`. With `"replace"` (the default), the upper power law
@@ -351,13 +361,13 @@ $$
 fit_repl <- rc_powerlaw2(
   discharge, stage,
   data = sauze,
-  variance = var_spec(sauze$uncertainty_sd^2)
+  variance = var_spec(sd = sauze$uncertainty_sd)
 )
 fit_add <- rc_powerlaw2(
   discharge, stage,
   data = sauze,
   combine = "add",
-  variance = var_spec(sauze$uncertainty_sd^2)
+  variance = var_spec(sd = sauze$uncertainty_sd)
 )
 c(
   replace = fit_repl$curve_parameters$k,
@@ -370,7 +380,7 @@ default it tries several starting values and keeps the best. What each
 start led to is recorded:
 
 ```{r, eval = has_rbam}
-fit_repl$kstart_search
+fit_repl$breakpoint_search
 ```
 
 ```{r, eval = has_rbam}
@@ -399,7 +409,7 @@ fit_grow <- rc_powerlaw2(
   discharge, stage,
   data = sauze,
   combine = "growing",
-  variance = var_spec(sauze$uncertainty_sd^2)
+  variance = var_spec(sd = sauze$uncertainty_sd)
 )
 coef(fit_grow)
 ```

@@ -29,7 +29,9 @@ gaugings".}
 }
 \value{
 A numeric vector, one value per gauging in \code{object$gaugings}, or
-per new gauging.
+per new gauging. A scaled or percent residual is \code{NaN} where there is
+nothing to scale by: at a gauging of no flow that the curve fits
+exactly.
 }
 \description{
 The fitted discharge at each gauging, and the residuals: the gaugings'
@@ -83,7 +85,7 @@ stage and grow above it suggest a change of control.
 }
 
 \examples{
-fit <- rc_powerlaw(discharge, stage, data = thompson, variance = "prop")
+fit <- rc_powerlaw(discharge, stage, data = thompson)
 head(fitted(fit))
 head(residuals(fit))
 

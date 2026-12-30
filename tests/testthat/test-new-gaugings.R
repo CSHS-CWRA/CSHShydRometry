@@ -16,7 +16,7 @@ test_that("a new gauging on a prediction limit has that percentile", {
       stage,
       data = thompson,
       variance = "prop",
-      kstart = 2
+      breakpoint_start = 2
     )
   )
   for (f in fits) {

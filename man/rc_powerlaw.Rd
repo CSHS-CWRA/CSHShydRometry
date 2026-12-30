@@ -9,9 +9,11 @@ rc_powerlaw(
   stage,
   ...,
   data = NULL,
-  variance = var_const(),
+  date = NULL,
+  na_action = c("error", "drop"),
+  variance = var_prop(),
   offset = NULL,
-  control = stats::nls.control(maxiter = 1000, tol = 1e-06)
+  nls_control = stats::nls.control(maxiter = 1000, tol = 1e-06)
 )
 }
 \arguments{
@@ -27,16 +29,27 @@ to be named in full.}
 \item{data}{Optional data frame in which \code{discharge} and \code{stage} are
 evaluated.}
 
+\item{date}{Optionally, the date of each gauging: a vector of dates or
+date-times, or a column of \code{data}. It plays no part in the fit, and
+is kept with the gaugings, so that \code{\link[=plot_time]{plot_time()}} can show residuals
+over time and \link[=plot.rating_curve]{plot()} can colour the gaugings by
+month.}
+
+\item{na_action}{What to do with a gauging whose stage or discharge is
+missing, or whose variance is, under \code{\link[=var_spec]{var_spec()}}: \code{"error"} (the
+default) stops, and says how many there are; \code{"drop"} fits without
+them, and says so in a message.}
+
 \item{variance}{\ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#experimental}{\figure{lifecycle-experimental.svg}{options: alt='[Experimental]'}}}{\strong{[Experimental]}} How the variance of
-the gaugings about the curve is modelled: \code{var_const()} (or \code{"const"}, the default), \code{var_prop()} (or
-\code{"prop"}), \code{var_power()} (or \code{"power"}), or \code{var_spec()} with the
-variances. See \link{variance}.}
+the gaugings about the curve is modelled: \code{var_prop()} (or \code{"prop"},
+the default), \code{var_const()} (or \code{"const"}), \code{var_power()} (or \code{"power"}), or \code{var_spec()} with
+each gauging's uncertainty. See \link{variance}.}
 
 \item{offset}{The offset, \eqn{c} in the formula: \code{NULL} (the default) to
-estimate it, or a known value, below every gauged stage, to hold it
-fixed.}
+estimate it, or a known value, below every gauged stage with flow,
+to hold it fixed.}
 
-\item{control}{Settings for \code{\link[stats:nls]{stats::nls()}}, as from \code{\link[stats:nls.control]{stats::nls.control()}}.}
+\item{nls_control}{Settings for \code{\link[stats:nls]{stats::nls()}}, as from \code{\link[stats:nls.control]{stats::nls.control()}}.}
 }
 \value{
 An \code{rc_powerlaw} object; see \link{rating_curve} for its contents.
@@ -56,16 +69,40 @@ a first fit treats an estimate as known: the curve is the same, but the
 limits are narrower than they should be.
 }
 
+\section{Gaugings of no flow}{
+
+A gauging with a discharge of zero is used, and how depends on what the
+variance scheme says of the scatter where there is no flow.
+\itemize{
+\item Under \code{\link[=var_prop]{var_prop()}} and \code{\link[=var_power]{var_power()}}, and in \code{\link[=rc_powerlaw_log]{rc_powerlaw_log()}}, the
+scatter is proportional to the flow, so at no flow there is none: the
+gauging is exact. The curve must give no flow at its stage, which
+puts the offset at or above it. If the gaugings with flow put the
+offset lower, it is held at that stage, and has no standard error, as
+when \code{offset} is given. A gauging with flow at or below a stage with
+none is then an error: one curve cannot hold both.
+\item Under \code{\link[=var_const]{var_const()}}, \code{\link[=var_linear]{var_linear()}}, \code{\link[=var_spec]{var_spec()}} and sums of
+schemes, there is scatter at no flow too, so the gauging is one like
+any other. It draws the curve towards no flow at its stage, without
+holding it there, and a gauging with flow below it is no error.
+}
+
+Either way the gauging is kept in the fit's \code{gaugings}, and drawn by
+\link[=plot.rating_curve]{plot()}. \code{\link[=rc_powerlaw2]{rc_powerlaw2()}} uses such a gauging the
+same way, for the offset of its lower segment; the Bayesian fits, as
+their own help says.
+}
+
 \examples{
 fit <- rc_powerlaw(discharge, stage, data = thompson)
 predict(fit, new_stage = c(1, 3, 6), conflev = 0.95)
 
-# constant coefficient of variation instead of constant variance
-fit_prop <- rc_powerlaw(discharge, stage, data = thompson, variance = "prop")
-predict(fit_prop, new_stage = c(1, 3, 6), conflev = 0.95)
+# the same scatter at every flow, not scatter proportional to the flow
+fit_const <- rc_powerlaw(discharge, stage, data = thompson, variance = "const")
+predict(fit_const, new_stage = c(1, 3, 6), conflev = 0.95)
 
 # the offset known, say from a survey of the control
-rc_powerlaw(discharge, stage, data = thompson, variance = "prop", offset = -1.3)
+rc_powerlaw(discharge, stage, data = thompson, offset = -1.3)
 }
 \seealso{
 \link[=predict.rating_curve]{predict()} for discharge at given stages,

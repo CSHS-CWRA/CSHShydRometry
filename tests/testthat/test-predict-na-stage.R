@@ -3,7 +3,7 @@ set.seed(1)
 # predict() returns a row for each stage given, NA where the stage is NA.
 
 known <- thompson[!is.na(thompson$uncertainty_pct), ]
-spec <- var_spec((known$uncertainty_pct / 100 * known$discharge / 2)^2)
+spec <- var_spec(sd = known$uncertainty_pct / 100 * known$discharge / 2)
 fit <- function(fun, ..., data = thompson) {
   fun(discharge, stage, data = data, ...)
 }
@@ -26,19 +26,19 @@ fits <- list(
   poly_spec = fit(rc_poly, variance = spec, data = known),
   loess_none = fit(rc_loess),
   loess_prop = fit(rc_loess, variance = "prop"),
-  twoseg_prop = fit(rc_powerlaw2, kstart = 2, variance = "prop")
+  twoseg_prop = fit(rc_powerlaw2, breakpoint_start = 2, variance = "prop")
 )
 # Thompson's two-segment fit converges only with proportional weights; the
 # Ardeche at Sauze, in RBaM, fits under the other schemes
 if (requireNamespace("RBaM", quietly = TRUE)) {
   sauze <- RBaM::SauzeGaugings
-  fits$twoseg_none <- rc_powerlaw2(Q, H, data = sauze, kstart = 1)
+  fits$twoseg_none <- rc_powerlaw2(Q, H, data = sauze, breakpoint_start = 1)
   fits$twoseg_spec <- rc_powerlaw2(
     Q,
     H,
     data = sauze,
-    variance = var_spec(sauze$uQ^2),
-    kstart = 1
+    variance = var_spec(sd = sauze$uQ),
+    breakpoint_start = 1
   )
 }
 # two stages among the fit's gaugings, either side of any breakpoint
@@ -74,14 +74,14 @@ test_that("stages that are all NA give all NA, in the usual columns", {
     out <- limits(fits[[name]], c(NA_real_, NA_real_))
     expect_named(
       out,
-      c("stage", "fit", "ci_lwr", "ci_upr", "pi_lwr", "pi_upr"),
+      c("stage", "fit", "ci_lwr", "ci_upr", "pi_lwr", "pi_upr", "extrapolated"),
       label = name
     )
     expect_equal(nrow(out), 2, label = name)
     expect_true(all(is.na(out)), label = name)
     expect_named(
       predict(fits[[name]], new_stage = NA_real_),
-      c("stage", "fit"),
+      c("stage", "fit", "extrapolated"),
       label = name
     )
   }
@@ -90,7 +90,7 @@ test_that("stages that are all NA give all NA, in the usual columns", {
 test_that("the bootstrap takes NA stages too", {
   boot <- function(stage) {
     set.seed(1)
-    limits(fits$twoseg_prop, stage, method = "boot", B = 20)
+    limits(fits$twoseg_prop, stage, method = method_boot(B = 20))
   }
   out <- boot(c(1.5, NA, 6))
   expect_equal(out[c(1, 3), ], boot(c(1.5, 6)), ignore_attr = TRUE)

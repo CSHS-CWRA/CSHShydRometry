@@ -21,7 +21,7 @@ var_prop(tol = 1e-06, maxiter = 100)
 
 var_power()
 
-var_spec(values)
+var_spec(..., sd, var)
 
 \method{print}{rc_variance}(x, ...)
 }
@@ -34,16 +34,17 @@ discharge changes by more than this fraction from one round to the next.}
 
 \item{maxiter}{Maximum number of reweighting rounds.}
 
-\item{values}{The variances, one per gauging, as a numeric vector: for
-example \code{sd^2}, where \code{sd} is the standard uncertainty of each discharge.
-They are evaluated where \code{var_spec()} is called, as an ordinary argument,
-not looked up in the fit's \code{data}; write \code{sauze$uncertainty_sd^2}, not
-\code{uncertainty_sd^2}. The variances of gaugings that the fit drops, for a
-missing stage or discharge, are dropped with them.}
+\item{...}{Ignored.}
+
+\item{sd, var}{The uncertainty of each gauging's discharge, as a numeric
+vector with a value for each gauging: its standard deviation as \code{sd},
+or its variance as \code{var}. Give one of them, by name. It is evaluated
+where \code{var_spec()} is called, as an ordinary argument, not looked up
+in the fit's \code{data}; write \code{sauze$uncertainty_sd}, not
+\code{uncertainty_sd}. A gauging whose value is missing cannot be used:
+see the fitting functions' \code{na_action}.}
 
 \item{x}{An \code{"rc_variance"} object.}
-
-\item{...}{Ignored.}
 }
 \value{
 An object of class \code{"rc_variance"}.
@@ -59,15 +60,20 @@ weight each gauging by the reciprocal of its variance.
 \ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#experimental}{\figure{lifecycle-experimental.svg}{options: alt='[Experimental]'}}}{\strong{[Experimental]}} The interface for modelling the
 scatter is likely to grow, and may change.
 \itemize{
-\item \code{var_const()}: the variance is the same at every flow (ordinary least
-squares).
-\item \code{var_prop()}: the standard deviation is proportional to the flow, that
-is, a constant coefficient of variation. The variances, proportional to
+\item \code{var_prop()}, the default of every fit: the standard deviation is
+proportional to the flow, that is, a constant coefficient of
+variation. This is how gaugings usually scatter: the uncertainty of a
+measured discharge is close to a percentage of it, so a low flow is
+known far more closely, in cubic metres per second, than a flood.
+The variances, proportional to
 \code{fitted^2}, depend on the fit itself, so the fit is repeated in rounds:
 fit, recompute the weights from the fitted values, refit, each round
 starting from the previous round's estimates. The rounds stop once no
 fitted discharge changes by more than a fraction \code{tol} from one round to
 the next, or after \code{maxiter} rounds, with a warning.
+\item \code{var_const()}: the variance is the same at every flow (ordinary least
+squares). The largest flows then decide the curve, and the lowest
+stages can be fitted badly, with limits there as wide as at a flood.
 \item \code{var_power()}: the standard deviation is proportional to a power of the
 flow, with the power estimated along with the curve. This adds a
 parameter, so the fit is made by generalised least squares with
@@ -75,18 +81,18 @@ parameter, so the fit is made by generalised least squares with
 in \code{\link[=rc_powerlaw]{rc_powerlaw()}} only: that is a matter of implementation, as the other
 fitting functions are not made with \code{\link[nlme:gnls]{nlme::gnls()}}. The estimate can be
 unstable with few gaugings; compare it with the fit under \code{var_prop()}.
-The estimated power is kept on the fit, in \code{fit$variance$exponent}. The
-limits from \code{predict()} treat it as known, so they leave out the
-uncertainty in the power.
-\item \code{var_spec()}: the relative variances of the gaugings are known,
-typically from their reported uncertainties, and given directly. Only
-their relative sizes matter: the fit estimates a common scale factor,
-the residual standard error, which is 1 when the gaugings scatter
-exactly as their variances say. A new gauging has no variance given, so
+The limits from \code{predict()} treat the estimated power as known, so
+they leave out the uncertainty in it.
+\item \code{var_spec()}: the uncertainty of each gauging is known, typically
+as reported with it, and given directly, as a standard deviation
+(\verb{sd = }) or a variance (\verb{var = }). Alone, only the relative sizes
+matter: the fit estimates a common scale factor, the residual
+standard error, which is 1 when the gaugings scatter exactly as
+their uncertainties say. A new gauging has no uncertainty given, so
 prediction limits are returned as \code{NA}.
 \item \code{var_linear()}: the standard deviation is a constant plus a part
-proportional to the flow, \code{g1 + g2 * flow}, with both estimated. This
-is the "remnant error" of BaRatin. With few gaugings the two parts are
+proportional to the flow, \code{intercept + scale * flow}, with both
+estimated. This is the "remnant error" of BaRatin. With few gaugings the two parts are
 hard to tell apart, and one of them is often estimated as zero.
 }
 
@@ -94,11 +100,20 @@ The strings \code{"const"}, \code{"prop"}, \code{"power"} and \code{"linear"} ar
 for \code{var_const()}, \code{var_prop()}, \code{var_power()} and \code{var_linear()} with
 their defaults.
 }
+\section{The estimates}{
+
+Printing a fit shows what the scheme estimated, named for the standard
+deviation it gives a gauging: \code{sd} under \code{var_const()};
+\code{scale * flow} under \code{var_prop()}; \code{intercept + scale * flow} under
+\code{var_linear()}; and \code{scale * flow^power} under \code{var_power()}. Under
+\code{var_spec()} alone, \code{scale} multiplies the standard deviations given.
+}
+
 \section{Adding schemes}{
 
 Where the gaugings come with uncertainties of their own, add
 \code{var_spec()} to \code{var_const()}, \code{var_prop()} or \code{var_linear()}, as in
-\code{var_spec(uncertainty_sd^2) + var_prop()}. The variance of each gauging
+\code{var_spec(sd = uncertainty_sd) + var_prop()}. The variance of each gauging
 is then its own, as given, plus that of scatter the gaugings' own
 uncertainties do not account for, which is estimated: for example the
 rating shifting a little from one gauging to the next. Use this
@@ -107,8 +122,9 @@ takes the scatter to have the \emph{shape} the uncertainties give and
 estimates only its overall size; a sum takes the uncertainties at their
 word, and estimates what is left.
 
-In a sum, the variances given are absolute, not relative: they must be
-in the units of discharge squared. Where the gaugings scatter no more
+In a sum, the uncertainties given are absolute, not relative: \code{sd}
+must be in the units of discharge, and \code{var} in those units squared.
+Where the gaugings scatter no more
 than their uncertainties say, the extra scatter is estimated as zero.
 
 Unlike \code{var_spec()} alone, a sum gives prediction limits. They are for
@@ -127,36 +143,38 @@ known; recompute the variances; and repeat until the fitted discharges
 settle (pseudo-likelihood; Carroll and Ruppert, 1988). The squared
 residuals are scaled by \code{n / (n - p)}, for \code{n} gaugings and \code{p} curve
 parameters, so that constant scatter with nothing known is estimated by
-the usual residual standard error. The estimates are in
-\code{fit$variance$scatter_sd}, as \code{g1} and \code{g2}. Limits from \code{predict()}
-treat them as known. A fit takes several times as long as one with
+the usual residual standard error. Limits from \code{predict()} treat the
+estimates as known. A fit takes several times as long as one with
 known weights, and the bootstrap of a two-segment curve correspondingly
 longer.
 }
 
 \examples{
-rc_powerlaw(discharge, stage, data = thompson, variance = var_prop())
+# proportional, the default
+rc_powerlaw(discharge, stage, data = thompson)
 
-# the same, with the defaults
-rc_powerlaw(discharge, stage, data = thompson, variance = "prop")
+# the same variance at every flow
+rc_powerlaw(discharge, stage, data = thompson, variance = var_const())
+
+# the same, by its shorthand
+rc_powerlaw(discharge, stage, data = thompson, variance = "const")
 
 # the power of the flow estimated too
-fit <- rc_powerlaw(discharge, stage, data = thompson, variance = var_power())
-fit$variance$exponent
+rc_powerlaw(discharge, stage, data = thompson, variance = var_power())
 
-# variances from each gauging's reported uncertainty
+# each gauging's reported uncertainty, as a standard deviation
 d <- thompson[!is.na(thompson$uncertainty_pct), ]
 d$uncertainty_sd <- d$uncertainty_pct / 100 * d$discharge / 2
-rc_powerlaw(discharge, stage, data = d, variance = var_spec(d$uncertainty_sd^2))
+rc_powerlaw(discharge, stage, data = d, variance = var_spec(sd = d$uncertainty_sd))
 
 # the reported uncertainties, plus scatter they do not account for
 fit <- rc_powerlaw(
   discharge,
   stage,
   data = d,
-  variance = var_spec(d$uncertainty_sd^2) + var_prop()
+  variance = var_spec(sd = d$uncertainty_sd) + var_prop()
 )
-fit$variance
+fit
 }
 \references{
 Carroll, R. J. and Ruppert, D. (1988). \emph{Transformation and

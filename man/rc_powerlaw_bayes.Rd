@@ -10,9 +10,12 @@ rc_powerlaw_bayes(
   stage,
   ...,
   data = NULL,
-  priors = priors_1seg(),
-  variance = var_const(),
-  n_draws = 500
+  date = NULL,
+  na_action = c("error", "drop"),
+  variance = var_prop(),
+  control,
+  n_draws = 250,
+  progress = rlang::is_interactive()
 )
 
 rc_powerlaw2_bayes(
@@ -20,10 +23,14 @@ rc_powerlaw2_bayes(
   stage,
   ...,
   data = NULL,
-  priors = priors_2seg(),
+  date = NULL,
+  na_action = c("error", "drop"),
   combine = c("replace", "growing"),
-  variance = var_const(),
-  n_draws = 500
+  variance = var_prop(),
+  control_lower,
+  control_upper,
+  n_draws = 250,
+  progress = rlang::is_interactive()
 )
 }
 \arguments{
@@ -40,20 +47,51 @@ positional mistakes.}
 \item{data}{Optional data frame in which \code{discharge} and \code{stage} are
 evaluated.}
 
-\item{priors}{Priors for the curve's parameters, from \code{\link[=priors_1seg]{priors_1seg()}}
-or \code{\link[=priors_2seg]{priors_2seg()}}, or a named list; see \link{priors}. Any left out get
-a default, named in a message.}
+\item{date}{Optionally, the date of each gauging: a vector of dates or
+date-times, or a column of \code{data}. It plays no part in the fit, and
+is kept with the gaugings, so that \code{\link[=plot_time]{plot_time()}} can show residuals
+over time and \link[=plot.rating_curve]{plot()} can colour the gaugings by
+month.}
+
+\item{na_action}{What to do with a gauging whose stage or discharge is
+missing, or whose variance is, under \code{\link[=var_spec]{var_spec()}}: \code{"error"} (the
+default) stops, and says how many there are; \code{"drop"} fits without
+them, and says so in a message.}
 
 \item{variance}{How the variance of the gaugings about the curve is
-modelled. See "The scatter".}
+modelled. The default, \code{var_prop()}, is a standard deviation
+proportional to the flow. See "The scatter".}
 
-\item{n_draws}{How many draws of the posterior to keep. The sampler
-runs 20 iterations for each: the first half are discarded, and one
-in ten of the rest kept. The sampling is random: call \code{\link[=set.seed]{set.seed()}}
-first for a fit that can be reproduced.}
+\item{control}{The hydraulic control that governs the flow, such as
+\code{\link[=control_channel_rect]{control_channel_rect()}}; see \link{controls}. Its arguments are the
+priors of the curve. It must be given: a Bayesian fit is for
+bringing in what is known of the river. \code{\link[=control_generic]{control_generic()}} says
+that nothing is known of the control's kind, and the fit names the
+parameters left at their default priors in a message.}
+
+\item{n_draws}{How many draws of the posterior to keep from each run
+of the sampler. It is run four times, to check that the runs agree,
+so a fit keeps four times as many in all: 1000 by default. A run is
+200 iterations for each draw: the first fifth of a
+run is discarded, and one in 160 of the rest kept. The sampling is
+random: call \code{\link[=set.seed]{set.seed()}} first for a fit that can be reproduced.}
+
+\item{progress}{Whether to show a progress bar while the sampler runs.
+By default, one is shown when R is used interactively. With the
+default \code{n_draws}, a fit takes five to ten seconds where the processx
+package is installed, which lets the four runs go side by side, and
+fifteen to thirty where it is not, and they go one after another.
+The draws are the same either way.}
 
 \item{combine}{How the two segments combine above the breakpoint:
 \code{"replace"} (the default) or \code{"growing"}. See "The curve".}
+
+\item{control_lower, control_upper}{For a two-segment curve, the
+control of the lower segment and that of the upper. Both must be
+given. The breakpoint's
+prior is the \code{activation} of \code{control_upper}, which must be given:
+nothing holds a breakpoint that the gaugings do not locate, so a flat
+prior for it is refused.}
 }
 \value{
 An object of class \code{c("rc_powerlaw_bayes", "rc_bayes", "rating_curve")} or \code{c("rc_powerlaw2_bayes", "rc_bayes", "rating_curve")}; see \link{rating_curve} for its contents.
@@ -61,14 +99,16 @@ An object of class \code{c("rc_powerlaw_bayes", "rc_bayes", "rating_curve")} or 
 draw with the highest posterior density. Beyond the usual elements:
 \itemize{
 \item \code{draws}: a tibble of the posterior draws, one row each, with a
-column for each parameter of the curve; \code{g1} and \code{g2}, the scatter's
-standard deviation being \code{g1 + g2 * discharge}; and
-\code{log_posterior}.
+column for each parameter of the curve and of the scatter (see
+"The scatter"); \code{log_posterior}; and \code{chain}, which of the
+sampler's four runs the draw is from.
+\item \code{diagnostics}: a tibble with a row for each parameter sampled, and
+its \code{rhat} and effective sample size, \code{ess}; see "What to check".
 \item \code{priors}: the priors used, defaults included.
 }
 
-The estimated scatter at the posterior mode is in
-\code{fit$variance$scatter_sd}.
+Print the fit for the estimates of the curve and of the scatter,
+the priors, and the sampler's checks.
 }
 \description{
 \code{rc_powerlaw_bayes()} fits the single power law of \code{\link[=rc_powerlaw]{rc_powerlaw()}}, and
@@ -108,54 +148,107 @@ fit it.
 \section{The scatter}{
 
 \code{variance} takes \code{\link[=var_const]{var_const()}}, \code{\link[=var_prop]{var_prop()}} or \code{\link[=var_linear]{var_linear()}} for
-scatter that is estimated, with a flat prior on its parameters, and
-the sum of \code{\link[=var_spec]{var_spec()}} and one of them where the gaugings come with
-uncertainties of their own, such as
-\code{var_spec(uncertainty_sd^2) + var_linear()}, which is BaRatin's usual
-error model. The variances given to \code{var_spec()} are taken as they
-are, not as relative. \code{\link[=var_power]{var_power()}} is not available, nor is
+scatter that is estimated, and the sum of \code{\link[=var_spec]{var_spec()}} and one of
+them where the gaugings come with uncertainties of their own, such as
+\code{var_spec(sd = uncertainty_sd) + var_linear()}, which is BaRatin's usual
+error model. The uncertainties given to \code{var_spec()} are taken as
+they are, not as relative. \code{\link[=var_power]{var_power()}} is not available, nor is
 \code{\link[=var_spec]{var_spec()}} alone.
+
+The scatter's parameters are named for the standard deviation they
+give a gauging: \code{sd} under \code{\link[=var_const]{var_const()}}; \code{scale} under \code{\link[=var_prop]{var_prop()}},
+where it is \code{scale * discharge}; and \code{intercept} and \code{scale} under
+\code{\link[=var_linear]{var_linear()}}, where it is \code{intercept + scale * discharge}. They have
+flat priors over the positive numbers: nothing is assumed of how much
+the gaugings scatter. They cannot yet be changed. The fit records them
+with the curve's, in \code{fit$priors}.
+
+BaM has no scatter that is proportional to the flow alone. Under
+\code{\link[=var_prop]{var_prop()}} the fit uses BaM's linear scatter,
+\code{intercept + scale * discharge}, with the intercept held between a
+half and one millionth of the median gauged discharge, and reports
+it as zero. That is far too small to show in an estimate or a limit;
+at a gauging of no flow, it stands in for no scatter at all.
 }
 
 \section{What to check}{
 
-The posterior is sampled by Markov chain Monte Carlo, in one chain.
-The sampling is not checked for convergence. Plot the draws in
-\code{fit$draws} against their row number: each parameter should wander
-about a steady level, with no drift. Vague priors on a two-segment
-curve are the usual cause of trouble. Packages for the purpose, such
-as posterior and coda, have formal checks, and take the draws as they
-are; separate fits serve as separate chains.
+The posterior is sampled by Markov chain Monte Carlo, which is only an
+approximation until the sampler has settled, and it does not always
+settle. So the sampler is run four times, and the fit checks that the
+runs agree and that their draws are not too alike to say much. If not,
+it warns that the sampler has not settled, and names the parameters at
+fault. Take that warning at its word: the estimates and limits of
+such a fit can be far out. \code{\link[=plot_trace]{plot_trace()}} shows what went wrong.
+
+A sampler that will not settle is nearly always being asked to learn
+too much from the gaugings alone. A power law's coefficient, exponent
+and offset can stand in for one another, so that the gaugings fix the
+curve well and each parameter poorly, and the sampler is slow to cover
+the many combinations that fit. Priors are the cure, where they say
+more than the gaugings do: the control functions work them out from a
+control's kind and dimensions (see \link{controls}), and holding the
+exponent at the number its kind of control gives settles a single
+power law at once. A vague prior on one parameter is seldom enough.
+Raising \code{n_draws} helps too, slowly. With the default priors, which
+know nothing, expect the warning: where the gaugings are all there
+is, fit by least squares, with \code{\link[=rc_powerlaw]{rc_powerlaw()}} or \code{\link[=rc_powerlaw2]{rc_powerlaw2()}}.
+
+The checks are the split R-hat and the effective sample size of
+Gelman et al. (2013), kept in \code{fit$diagnostics}. R-hat compares the
+runs, and each run's first half with its second: it is 1 when they
+agree, and the fit asks for less than 1.05. The effective sample size
+is the number of independent draws that would say as much as the
+draws kept, which follow one another closely: the fit asks for 100.
+Every run starts from the same values, so runs that all settle in one
+of several separate regions would pass unnoticed. Packages such as
+posterior and coda have further checks, and take \code{fit$draws} as it is.
+}
+
+\section{Gaugings of no flow}{
+
+A gauging with a discharge of zero goes to the sampler with the rest,
+and what it says depends on the scatter at no flow, as in
+\code{\link[=rc_powerlaw]{rc_powerlaw()}}. Under \code{\link[=var_prop]{var_prop()}} there is none, so the gauging is
+exact: the draws keep the lowest offset at or above its stage, and a
+gauging with flow at or below that stage is an error. Under
+\code{\link[=var_const]{var_const()}} and \code{\link[=var_linear]{var_linear()}}, and where \code{\link[=var_spec]{var_spec()}} gives the
+gauging an uncertainty, it is a gauging like any other. Under
+\code{\link[=var_linear]{var_linear()}}, one that the curve fits is taken as a sign that there
+is little scatter at no flow, and draws \code{intercept} towards zero.
 }
 
 \examples{
 \dontshow{if (CSHShydRometry:::bam_available()) withAutoprint(\{ # examplesIf}
 sauze <- sauze()
 
-# Suppose a riffle about 9 m wide controls low flows, and the main
+# Suppose a riffle about 28 m wide controls low flows, and the main
 # channel takes over at about 1 m. (These dimensions are made up, to
 # show the functions; they are not a survey of the Ardeche.)
-priors <- priors_2seg(
-  lower = control_weir_rect(
-    activation = elicit(-1.5, 0, family = "normal"),
-    width = elicit(6, 12, family = "normal")
-  ),
-  upper = control_channel_rect(
-    activation = elicit(0, 2, family = "normal"),
-    width = elicit(25, 40, family = "normal"),
-    slope = elicit(0.0005, 0.002, family = "normal"),
-    roughness = elicit(15, 35, family = "normal")
-  )
+riffle <- control_weir_rect(
+  activation = elicit(-1.5, 0, family = "normal"),
+  width = elicit(20, 35, family = "normal")
+)
+channel <- control_channel_rect(
+  activation = elicit(0, 2, family = "normal"),
+  width = elicit(25, 40, family = "normal"),
+  slope = elicit(0.0005, 0.002, family = "normal"),
+  strickler = elicit(15, 35, family = "normal")
 )
 fit <- rc_powerlaw2_bayes(
   discharge,
   stage,
   data = sauze,
-  priors = priors,
-  variance = var_spec(sauze$uncertainty_sd^2) + var_linear()
+  variance = var_spec(sd = sauze$uncertainty_sd) + var_linear(),
+  control_lower = riffle,
+  control_upper = channel
 )
-coef(fit)
-predict(fit, new_stage = c(0, 2, 5), conflev = 0.95, predlev = 0.95)
+fit
+predict(fit, c(0, 2, 5), conflev = 0.95, predlev = 0.95)
+
+# whether the sampler settled: the fit warns if not
+fit$diagnostics
+plot_trace(fit)
 \dontshow{\}) # examplesIf}
 }
 \references{
@@ -164,9 +257,13 @@ Le Boursicaud, R. (2014). Combining hydraulic knowledge and uncertain
 gaugings in the estimation of hydrometric rating curves: A Bayesian
 approach. \emph{Journal of Hydrology}, 509, 573-587.
 \doi{10.1016/j.jhydrol.2013.11.016}
+
+Gelman, A., Carlin, J. B., Stern, H. S., Dunson, D. B., Vehtari, A.
+and Rubin, D. B. (2013). \emph{Bayesian data analysis} (3rd ed.). CRC
+Press.
 }
 \seealso{
-\link{priors} and \link{controls} for the priors;
-\link[=predict.rating_curve]{predict()} for discharge at given stages, with
-credible and prediction limits.
+\link{priors} and \link{controls} for the priors; \code{\link[=plot_trace]{plot_trace()}} to
+look at the sampling; \link[=predict.rating_curve]{predict()} for discharge
+at given stages, with credible and prediction limits.
 }

@@ -10,8 +10,10 @@ interface:
 }
 \details{
 \describe{
+\item{\code{call}}{The call that made the fit, as it was typed.}
 \item{\code{gaugings}}{A tibble of the gaugings used, with columns
-\code{discharge} and \code{stage}, after dropping any with a missing value.}
+\code{discharge} and \code{stage}, after dropping any with a missing value,
+and \code{date} if dates were given.}
 \item{\code{curve_parameters}}{The estimated parameters of the curve, as a named list with
 one element per parameter type. For a multi-segment curve an element
 holds one value per segment (for \code{k}, per breakpoint); elements may
@@ -21,15 +23,13 @@ estimates as a flat named vector.}
 \item{\code{settings}}{The arguments the fit was made with, including any
 user-supplied variances, aligned with \code{gaugings}. Enough to refit.}
 \item{\code{variance}}{For constructors with a \code{variance} argument: the
-variance scheme, with any estimated parameter filled in, such as the
-power estimated under \code{\link[=var_power]{var_power()}} (\code{fit$variance$exponent}), or
-the scatter estimated under \code{\link[=var_linear]{var_linear()}}, in a sum of schemes, or
-by a Bayesian fit (\code{fit$variance$scatter_sd}).}
+variance scheme, with what it estimated filled in. Printing the fit
+shows the estimates by name.}
 }
 
-Use \code{\link[=fitted]{fitted()}}, \code{\link[=residuals]{residuals()}}, \code{\link[=coef]{coef()}} and
-\link[=predict.rating_curve]{predict()} rather than reaching into the fit for
-those quantities.
+Printing a fit shows its estimates. Use \code{\link[=fitted]{fitted()}}, \code{\link[=residuals]{residuals()}},
+\code{\link[=coef]{coef()}}, \code{\link[=vcov]{vcov()}}, \code{\link[=nobs]{nobs()}} and \link[=predict.rating_curve]{predict()}
+rather than reaching into the fit for those quantities.
 }
 \section{Internal elements}{
 
@@ -67,3 +67,16 @@ Some constructors carry further elements, documented on their own help
 pages.
 }
 
+\examples{
+fit <- rc_powerlaw(discharge, stage, data = thompson)
+class(fit)
+
+# the parts of a fit that are part of the interface
+fit$gaugings
+fit$curve_parameters
+fit$variance
+
+# the estimates, from the functions meant for them
+coef(fit)
+coef(fit, "variance")
+}

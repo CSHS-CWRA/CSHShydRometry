@@ -4,54 +4,47 @@
 #' @export
 predict.rc_powerlaw2 <- function(
   object,
-  ...,
   new_stage = NULL,
+  ...,
   conflev = NULL,
   predlev = NULL,
   pred_sd = FALSE,
-  method = c("delta", "boot")
+  method = method_delta()
 ) {
-  method <- rlang::arg_match(method)
+  method <- resolve_method(method)
   checkmate::assert_flag(pred_sd)
   checkmate::assert_number(conflev, null.ok = TRUE, lower = 0, upper = 1)
   checkmate::assert_number(predlev, null.ok = TRUE, lower = 0, upper = 1)
-  if (anyNA(new_stage)) {
-    return(predict_at_present(
-      new_stage,
-      conflev,
-      predlev,
-      pred_sd = pred_sd,
-      compute = function(stage) {
-        stats::predict(
+  rlang::check_dots_empty()
+  predict_rows(
+    object,
+    new_stage,
+    conflev,
+    predlev,
+    pred_sd,
+    dry = method$name == "delta",
+    compute = function(new_stage) {
+      if (method$name == "boot") {
+        return(boot_limits(
           object,
-          new_stage = stage,
+          new_stage = new_stage,
           conflev = conflev,
           predlev = predlev,
           pred_sd = pred_sd,
-          method = method,
-          ...
-        )
+          settings = method
+        ))
       }
-    ))
-  }
-  if (method == "delta" && has_scatter(object$settings$variance)) {
-    rlang::check_dots_empty()
-    return(scatter_limits(object, new_stage, conflev, predlev, pred_sd))
-  }
-  # the work is done by an internal function for each method, which resolves
-  # new_stage and checks that ... holds only arguments it takes
-  limits_fun <- switch(
-    method,
-    delta = delta_limits_2seg,
-    boot = boot_limits
-  )
-  limits_fun(
-    object,
-    new_stage = new_stage,
-    conflev = conflev,
-    predlev = predlev,
-    pred_sd = pred_sd,
-    ...
+      if (has_scatter(object$settings$variance)) {
+        return(scatter_limits(object, new_stage, conflev, predlev, pred_sd))
+      }
+      delta_limits_2seg(
+        object,
+        new_stage = new_stage,
+        conflev = conflev,
+        predlev = predlev,
+        pred_sd = pred_sd
+      )
+    }
   )
 }
 

@@ -2,31 +2,28 @@
 
 #' Bootstrap limits for a rating curve
 #'
-#' The `method = "boot"` back end of the `predict()` methods; the method and
-#' its arguments are documented in [predict.rc_powerlaw()]. Each resample of
-#' the gaugings is refitted with the arguments recorded in `object$settings`,
-#' so the resamples reproduce the original call by construction.
+#' The `method_boot()` back end of the `predict()` methods; the method is
+#' documented in [predict.rc_powerlaw()] and its settings in
+#' [method_boot()]. Each resample is refitted with the arguments recorded
+#' in `object$settings`, so the resamples reproduce the original call by
+#' construction.
 #'
 #' @param object A `rating_curve` fit.
-#' @param ... Must be empty.
-#' @param new_stage,conflev,predlev,pred_sd,B,max_tries_factor As in
-#'   [predict.rc_powerlaw()].
+#' @param new_stage,conflev,predlev,pred_sd As in [predict.rc_powerlaw()].
+#' @param settings The bootstrap's settings, from [method_boot()].
 #' @return A tibble, with attribute `"B_success"`.
 #' @noRd
 boot_limits <- function(
   object,
-  ...,
   new_stage = NULL,
   conflev = NULL,
   predlev = NULL,
   pred_sd = FALSE,
-  B = 1000,
-  max_tries_factor = 3
+  settings = method_boot()
 ) {
   checkmate::assert_class(object, "rating_curve")
   stage <- if (is.null(new_stage)) stage_grid(object) else new_stage
-  # NA stages never reach here: the predict() methods hand them to
-  # predict_at_present() first; Inf is an error
+  # NA stages never reach here: predict_rows() deals with them first
   checkmate::assert_numeric(
     stage,
     min.len = 1L,
@@ -35,9 +32,8 @@ boot_limits <- function(
   )
   checkmate::assert_number(conflev, null.ok = TRUE, lower = 0, upper = 1)
   checkmate::assert_number(predlev, null.ok = TRUE, lower = 0, upper = 1)
-  checkmate::assert_count(B, positive = TRUE)
-  checkmate::assert_number(max_tries_factor, lower = 1)
-  rlang::check_dots_empty()
+  B <- settings$B
+  parametric <- settings$type == "parametric"
 
   # The function and the arguments the fit was made with. Refitting with
   # anything else would bootstrap a different model from the one being
@@ -66,27 +62,49 @@ boot_limits <- function(
     as.numeric(stats::predict(fit, new_stage = stage)$fit)
   }
   fit_grid <- curve_at(object)
+  on_log <- inherits(object, "rc_powerlaw_log")
   # a loess fit that does not extrapolate has no curve beyond its gaugings,
   # and a resample can span less than the gaugings do
   na_ok <- inherits(object, "rc_loess") && !isTRUE(fit_args$extrapolate)
+  if (parametric) {
+    # what the fit gives each gauging: the curve at its stage, and its
+    # standard deviation about it
+    mu <- as.numeric(stats::fitted(object))
+    sd <- residual_sd(object)
+    if (length(sd) != n || anyNA(sd)) {
+      stop(
+        "This fit does not give each gauging a standard deviation to draw ",
+        "discharges with. Use `method_boot(type = \"cases\")`.",
+        call. = FALSE
+      )
+    }
+    # a power law gives no flow below zero, and nor does a gauging
+    positive <- !inherits(object, c("rc_poly", "rc_loess"))
+  }
 
-  # Case-resampling loop. Skip (and retry) resamples that fail to converge.
+  # Resampling loop. Skip (and retry) resamples that fail to converge.
   boot_mat <- matrix(NA_real_, nrow = B, ncol = length(stage))
   nb <- 0L
   tries <- 0L
-  max_tries <- B * max_tries_factor
+  max_tries <- B * settings$max_tries_factor
   while (nb < B && tries < max_tries) {
     tries <- tries + 1L
-    s <- sample.int(n, n, replace = TRUE)
     args_b <- fit_args
-    if (given) {
-      args_b$variance$values <- wts_full[s]
+    if (parametric) {
+      s <- seq_len(n)
+      qb <- draw_discharge(mu, sd, on_log = on_log, positive = positive)
+    } else {
+      s <- sample.int(n, n, replace = TRUE)
+      qb <- qc[s]
+      if (given) {
+        args_b$variance$values <- wts_full[s]
+      }
     }
     # a resample whose reweighting does not converge counts as a failure,
     # like one whose fit errors, rather than warning once per resample
     yb <- tryCatch(
       suppressWarnings({
-        fb <- do.call(fitter, c(list(discharge = qc[s], stage = hc[s]), args_b))
+        fb <- do.call(fitter, c(list(discharge = qb, stage = hc[s]), args_b))
         if (isFALSE(fb$irls$converged)) NULL else curve_at(fb)
       }),
       error = function(e) NULL
@@ -129,11 +147,17 @@ boot_limits <- function(
   # on. (Resampling a residual for each stage instead gives jagged limits,
   # because the pool of residuals is small.)
   if (!is.null(predlev) || pred_sd) {
-    on_log <- inherits(object, "rc_powerlaw_log")
     to_scale <- if (on_log) log else identity
     from_scale <- if (on_log) exp else identity
-    se_boot <- apply(to_scale(boot_mat), 2, stats::sd, na.rm = TRUE)
+    # on the log scale, a resample with no flow at a stage is -Inf there
+    se_boot <- apply(to_scale(boot_mat), 2, function(x) {
+      stats::sd(x[is.finite(x)])
+    })
     sd_new <- sqrt(se_boot^2 + scatter_sd(object, fit_grid)^2)
+    if (on_log) {
+      # no flow, so no scatter in proportion to it
+      sd_new[fit_grid == 0] <- 0
+    }
     if (!is.null(predlev)) {
       tq <- stats::qt(1 - (1 - predlev) / 2, df = residual_df(object))
       out$pi_lwr <- from_scale(to_scale(fit_grid) - tq * sd_new)
@@ -147,6 +171,25 @@ boot_limits <- function(
   attr(out, "B_success") <- nb
   out <- tibble::as_tibble(out)
   out
+}
+
+
+# Discharges for a parametric resample: normal about the curve `mu` with
+# standard deviations `sd`, or lognormal for a fit on the log scale, where
+# `sd` is of the log. With `positive`, the normal is cut off at zero, which
+# is the same as drawing again whatever falls below it; `mu` is then never
+# below zero, so at least half of the normal is left.
+draw_discharge <- function(mu, sd, on_log, positive) {
+  if (on_log) {
+    return(mu * exp(stats::rnorm(length(mu), sd = sd)))
+  }
+  if (!positive) {
+    return(stats::rnorm(length(mu), mu, sd))
+  }
+  below <- stats::pnorm(0, mu, sd)
+  q <- stats::qnorm(stats::runif(length(mu), below, 1), mu, sd)
+  # no scatter (a gauging of no flow, taken as exact) leaves the curve
+  ifelse(sd == 0, mu, pmax(q, 0))
 }
 
 

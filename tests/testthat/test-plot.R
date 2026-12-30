@@ -13,7 +13,7 @@ test_that("plot() draws every kind of fit and returns it invisibly", {
   }
   # arguments reach the gaugings, including labels and one value each
   expect_no_error(
-    plot(fits[[1]], col = seq_len(nrow(thompson)), xlab = "Q", log = "xy")
+    plot(fits[[1]], col = seq_len(nrow(thompson)), xlab = "Q")
   )
 })
 
@@ -37,7 +37,7 @@ test_that("plot() draws limits where a level is given", {
     discharge,
     stage,
     data = known,
-    variance = var_spec(sd^2)
+    variance = var_spec(sd = sd)
   )
   expect_no_error(suppressMessages(plot(spec, predlev = 0.95)))
   expect_error(plot(fit, conflev = 2))
@@ -122,15 +122,15 @@ test_that("qqnorm() plots the scaled residuals of every kind of fit", {
 
 test_that("residual plots say what to look for, by variance scheme", {
   fits <- list(
-    const = rc_powerlaw(discharge, stage, data = thompson),
+    const = rc_powerlaw(discharge, stage, data = thompson, variance = "const"),
     prop = rc_powerlaw(discharge, stage, data = thompson, variance = "prop"),
     log = rc_powerlaw_log(discharge, stage, data = thompson),
-    loess = rc_loess(discharge, stage, data = thompson),
+    loess = rc_loess(discharge, stage, data = thompson, variance = "const"),
     spec = rc_powerlaw(
       discharge,
       stage,
       data = thompson,
-      variance = var_spec(thompson$discharge^2)
+      variance = var_spec(sd = thompson$discharge)
     )
   )
   hints <- sapply(fits, \(fit) {
@@ -151,4 +151,57 @@ test_that("residual plots say what to look for, by variance scheme", {
   expect_no_error(plot(fits$prop, what = "scaled", hint = FALSE))
   expect_no_error(qqnorm(fits$prop, hint = FALSE))
   expect_error(plot(fits$prop, hint = NA), "hint")
+})
+
+test_that("plot_time() draws residuals over time, coloured or not", {
+  pdf(NULL)
+  on.exit(dev.off())
+  fit <- rc_powerlaw(discharge, stage, data = thompson, date = date)
+  expect_identical(plot_time(fit), fit)
+  expect_no_error(plot_time(fit, what = "percent", colour_by = "month"))
+  expect_no_error(plot_time(fit, colour_by = "half-month", hint = FALSE))
+  new <- list(
+    stage = c(2, 6),
+    discharge = c(600, 2300),
+    date = as.Date(c("2025-02-20", "2025-07-03"))
+  )
+  for (colour_by in list(NULL, "month")) {
+    expect_no_error(
+      plot_time(
+        fit,
+        colour_by = colour_by,
+        new_stage = new$stage,
+        new_discharge = new$discharge,
+        new_date = new$date
+      )
+    )
+  }
+  expect_error(
+    plot_time(fit, new_stage = new$stage, new_discharge = new$discharge),
+    "given together"
+  )
+  expect_error(plot_time(fit, what = "curve"))
+  expect_error(plot_time(fit, colour_by = "year"))
+  undated <- rc_powerlaw(discharge, stage, data = thompson)
+  expect_error(plot_time(undated), "no dates") |>
+    expect_no_warning()
+})
+
+test_that("plot() colours the gaugings by month", {
+  pdf(NULL)
+  on.exit(dev.off())
+  fit <- rc_powerlaw(discharge, stage, data = thompson, date = date)
+  expect_no_error(plot(fit, colour_by = "half-month", conflev = 0.95))
+  expect_no_error(plot(fit, what = "percent", colour_by = "month"))
+  undated <- rc_powerlaw(discharge, stage, data = thompson)
+  expect_error(plot(undated, colour_by = "month"), "no dates") |>
+    expect_no_warning()
+})
+
+test_that("month and half-month give the fill and the ring", {
+  date <- as.Date(c("2020-01-15", "2020-01-16", "2020-12-31", NA))
+  style <- month_style(date, "half-month")
+  expect_identical(style$fill, month_fills()[c(1, 1, 12, NA)])
+  expect_identical(style$ring, c("black", "grey65", "grey65", "black"))
+  expect_identical(month_style(date, "month")$ring, rep("black", 4))
 })

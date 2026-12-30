@@ -12,6 +12,7 @@
   predlev = NULL,
   new_stage = NULL,
   new_discharge = NULL,
+  colour_by = NULL,
   hint = TRUE
 )
 }
@@ -19,7 +20,7 @@
 \item{x}{A rating curve fit.}
 
 \item{...}{Passed to \code{\link[graphics:plot.default]{graphics::plot()}} for the gaugings, such as \code{col},
-\code{pch}, \code{main}, \code{xlim} or \code{log = "xy"}.}
+\code{pch}, \code{main} or \code{xlim}.}
 
 \item{what}{What to plot: \code{"curve"} (the default) for the gaugings and
 the fitted curve, or a type of residual, as in \code{\link[=residuals]{residuals()}}:
@@ -32,6 +33,9 @@ limits dotted, and a legend says which is which.}
 
 \item{new_stage, new_discharge}{The stage and discharge of gaugings the
 curve was not fitted to, to draw as well.}
+
+\item{colour_by}{\code{"month"} or \code{"half-month"} to colour the gaugings by
+the time of year, or \code{NULL} (the default) for none; see "Dates".}
 
 \item{hint}{Whether to write what to look for along the bottom of a
 residual plot; see "Hints".}
@@ -87,21 +91,30 @@ The scaled residuals are the check of the variance scheme: whatever the
 scheme, they should spread evenly. The other two show the scatter in
 units that are easier to read, in which an even spread is right only
 under some schemes. The plot of the curve has no hint.
+}
 
-Residuals over time are not drawn, because a fit does not keep the dates
-of its gaugings. Plot \code{\link[=residuals]{residuals()}} against the dates, as in the
-examples.
+\section{Dates}{
+
+Where the fit was given the \code{date} of each gauging, the gaugings can
+be coloured by the time of year. For the residuals in date order, to
+look for a shift in the rating, see \code{\link[=plot_time]{plot_time()}}.
+
+\code{colour_by} fills each gauging with the colour of its month, in any of
+the plots, to show a seasonal pattern such as ice or weed growth. The
+twelve colours are evenly spaced around the colour wheel, so that
+neighbouring months have neighbouring colours and December sits beside
+January. With \code{"half-month"}, gaugings made up to the 15th also have a
+black ring, and later ones a grey ring. Legends are added, with room
+left for them above the residuals unless \code{ylim} is given. The scheme is
+Paul Whitfield's. A gauging with no date is not filled.
 }
 
 \examples{
-fit <- rc_powerlaw(discharge, stage, data = thompson, variance = "prop")
+fit <- rc_powerlaw(discharge, stage, data = thompson)
 plot(fit)
 
 # With limits, and the gaugings styled
 plot(fit, conflev = 0.95, predlev = 0.95, col = "grey40")
-
-# On log axes
-plot(fit, predlev = 0.95, log = "xy")
 
 # Each gauging's departure from the curve, in percent
 plot(fit, what = "percent", predlev = 0.95)
@@ -126,33 +139,24 @@ plot(
   new_discharge = late$discharge
 )
 
-# Residuals over time, from the dates in the data
-plot(
-  thompson$date,
-  residuals(fit, type = "percent"),
-  xlab = "Date of gauging",
-  ylab = "Departure from the curve (\%)"
+# Recommended where the gaugings have dates: give them to the fit
+fit <- rc_powerlaw(
+  discharge,
+  stage,
+  data = thompson,
+  date = date,
+  variance = "prop"
 )
-abline(h = 0, col = "grey")
 
-# Filling the gaugings by month, with a dark outline for those in the
-# second half of the month
-month <- as.integer(format(thompson$date, "\%m"))
-second_half <- as.integer(format(thompson$date, "\%d")) > 15
-month_col <- hcl.colors(12, "Dark 3")
-plot(
-  fit,
-  pch = 21,
-  bg = month_col[month],
-  col = ifelse(second_half, "black", "grey80"),
-  lwd = 2
-)
-legend(
-  "bottomright",
-  legend = month.abb,
-  pt.bg = month_col,
-  pch = 21,
-  ncol = 3,
-  bty = "n"
-)
+# Residuals against stage, with the season of each gauging
+plot(fit, what = "scaled", colour_by = "month")
+
+# The curve, with the gaugings coloured by month and ringed by the
+# half of the month
+plot(fit, colour_by = "half-month")
+}
+\seealso{
+\code{\link[=plot_time]{plot_time()}} for the residuals over time,
+\link[=qqnorm.rating_curve]{qqnorm()} for their distribution, and
+\code{\link[=plot_trace]{plot_trace()}} for the sampler of a Bayesian fit.
 }
