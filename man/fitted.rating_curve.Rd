@@ -11,8 +11,10 @@
   object,
   ...,
   type = c("difference", "scaled", "percent", "percentile"),
+  new_data = NULL,
   new_stage = NULL,
-  new_discharge = NULL
+  new_discharge = NULL,
+  new_measurement_sd = 0
 )
 }
 \arguments{
@@ -23,9 +25,20 @@
 \item{type}{The type of residual: \code{"difference"} (the default),
 \code{"scaled"}, \code{"percent"} or \code{"percentile"}.}
 
-\item{new_stage, new_discharge}{The stage and discharge of gaugings the
-curve was not fitted to, to get their residuals instead; see "New
-gaugings".}
+\item{new_data}{Optional data frame in which \code{new_stage},
+\code{new_discharge} and \code{new_measurement_sd} are evaluated.}
+
+\item{new_stage, new_discharge}{<\code{\link[rlang:args_data_masking]{data-masking}}> The stage and discharge
+of gaugings the curve was not fitted to, to get their residuals
+instead; see "New gaugings". Vectors, or expressions evaluated in
+\code{new_data}, such as column names.}
+
+\item{new_measurement_sd}{<\code{\link[rlang:args_data_masking]{data-masking}}>
+The standard deviation of the measurement error of each new
+gauging's discharge, in the units of discharge: one value for every
+new gauging or one for each. The default, 0, adds none. It widens
+the spread that \code{"scaled"} and \code{"percentile"} residuals are measured
+against; see "New gaugings".}
 }
 \value{
 A numeric vector, one value per gauging in \code{object$gaugings}, or
@@ -40,7 +53,7 @@ departures from the curve.
 \details{
 Residuals are calculated on the scale the model is fitted on, apart from
 the \code{"percent"} type: the log scale for \code{\link[=rc_powerlaw_log]{rc_powerlaw_log()}}, and
-discharge, in cubic meters per second, for every other fit. Nothing is
+discharge, in its own units, for every other fit. Nothing is
 transformed back. The \code{type} of residual is one of:
 \itemize{
 \item \code{"difference"}: observed minus fitted, so \code{log(observed) - log(fitted)}
@@ -75,8 +88,13 @@ gauging)^2. The \code{"scaled"} and \code{"percentile"} residuals of new gauging
 use the prediction standard deviation, the one behind the prediction
 limits of \code{\link[=predict]{predict()}}, where those of the fitted gaugings use the
 scatter alone. The two are close among the gaugings, and differ beyond
-them, where the curve is less certain. They are \code{NA} for a fit with no
-prediction limits: \code{\link[=rc_loess]{rc_loess()}}, and fits with \code{\link[=var_spec]{var_spec()}}.
+them, where the curve is less certain.
+
+\code{new_measurement_sd} is the standard deviation of each new gauging's
+measurement error. It adds, as a variance, to the spread that the
+\code{"scaled"} and \code{"percentile"} residuals are measured against, so a
+gauging that is poorly measured is allowed to lie further from the
+curve.
 
 One new gauging says little: one in twenty lies outside 95\% limits by
 chance. A pattern says more. Several on one side of the curve at every
@@ -107,7 +125,8 @@ fit_early <- rc_powerlaw(
 residuals(
   fit_early,
   type = "percentile",
-  new_stage = late$stage,
-  new_discharge = late$discharge
+  new_data = late,
+  new_stage = stage,
+  new_discharge = discharge
 )
 }

@@ -2,12 +2,37 @@ fit <- rc_powerlaw(discharge, stage, data = thompson, variance = "prop")
 gauged <- range(thompson$stage)
 
 test_that("the default table runs from the gaugings to 20% above", {
-  tab <- rating_table(fit, by = 0.01)
+  tab <- rating_table(fit)
   expect_s3_class(tab, "tbl_df")
   expect_named(tab, c("stage", "discharge", "extrapolated"))
-  expect_equal(min(tab$stage), gauged[1])
-  expect_equal(max(tab$stage), gauged[2] + 0.2 * diff(gauged))
+  # in steps of 0.01, from the round stage at or below the lowest gauging
   expect_equal(diff(tab$stage), rep(0.01, nrow(tab) - 1))
+  expect_equal(min(tab$stage), floor(gauged[1] * 100) / 100)
+  top <- gauged[2] + 0.2 * diff(gauged)
+  expect_true(max(tab$stage) >= top && max(tab$stage) < top + 0.01)
+  expect_equal(tab, rating_table(fit, by = 0.01))
+  # a lowest gauging on a round stage is where the table starts
+  round_fit <- rc_powerlaw(discharge, round(stage, 1), data = thompson)
+  expect_equal(min(rating_table(round_fit, by = 0.1)$stage), 0.4)
+})
+
+test_that("a default step that suits no table is an error", {
+  # stage in centimetres: 0.01 would be a tenth of a millimetre
+  cm <- rc_powerlaw(discharge, stage * 100, data = thompson)
+  expect_error(rating_table(cm), "rows")
+  expect_equal(nrow(rating_table(cm, by = 100, to = 800)), 9)
+})
+
+test_that("a table that falls or goes below zero comes with a warning", {
+  cubic <- rc_poly(discharge, stage, data = thompson, degree = 3)
+  expect_warning(
+    rating_table(cubic, by = 0.1, extend = c(0.3, 0)),
+    "falls as the stage rises"
+  )
+  line <- rc_poly(discharge, stage, data = thompson, degree = 1, variance = "const")
+  expect_warning(rating_table(line, by = 0.5, from = -5), "below zero")
+  expect_no_warning(rating_table(cubic, by = 0.1, extend = c(0, 0)))
+  expect_no_warning(rating_table(fit, extend = c(1, 1)))
 })
 
 test_that("discharge is the curve at each stage", {
@@ -43,7 +68,7 @@ test_that("`by` steps from the lowest stage until the highest is reached", {
   expect_equal(tab$stage, c(1, 1.1, 1.2, 1.3))
   # one end given, the other from the gaugings
   tab <- rating_table(fit, by = 1, to = 3)
-  expect_equal(tab$stage, gauged[1] + 0:3)
+  expect_equal(tab$stage, 0:3)
 })
 
 test_that("limits pass through to predict()", {
@@ -62,9 +87,8 @@ test_that("limits pass through to predict()", {
   )
 })
 
-test_that("exactly one of `n` and `by` is needed", {
-  expect_error(rating_table(fit), "`n` or `by`")
-  expect_error(rating_table(fit, n = 10, by = 0.1), "`n` or `by`")
+test_that("`n` and `by` cannot both be given", {
+  expect_error(rating_table(fit, n = 10, by = 0.1), "not both")
   expect_error(rating_table(fit, 10))
 })
 

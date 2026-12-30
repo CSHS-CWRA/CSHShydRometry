@@ -2,7 +2,7 @@
 % Please edit documentation in R/twoseg-fit.R
 \name{rc_powerlaw2}
 \alias{rc_powerlaw2}
-\title{Fit two-segment power-law rating curve using nls on untransformed data}
+\title{Fit a two-segment power-law rating curve}
 \usage{
 rc_powerlaw2(
   discharge,
@@ -11,6 +11,7 @@ rc_powerlaw2(
   data = NULL,
   date = NULL,
   na_action = c("error", "drop"),
+  measurement_sd = 0,
   combine = c("replace", "add", "growing"),
   breakpoint = NULL,
   breakpoint_range = NULL,
@@ -40,10 +41,17 @@ is kept with the gaugings, so that \code{\link[=plot_time]{plot_time()}} can sho
 over time and \link[=plot.rating_curve]{plot()} can colour the gaugings by
 month.}
 
-\item{na_action}{What to do with a gauging whose stage or discharge is
-missing, or whose variance is, under \code{\link[=var_spec]{var_spec()}}: \code{"error"} (the
-default) stops, and says how many there are; \code{"drop"} fits without
-them, and says so in a message.}
+\item{na_action}{What to do with a gauging whose stage, discharge or
+\code{measurement_sd} is missing: \code{"error"} (the default) stops, and says
+how many there are; \code{"drop"} fits without them, and says so in a
+message.}
+
+\item{measurement_sd}{<\code{\link[rlang:args_data_masking]{data-masking}}> The
+standard deviation of the measurement error of each gauging's
+discharge, in the units of discharge: one value for every gauging or
+one for each. It may be an expression evaluated in \code{data}, such as a
+column name. With the default, 0, \code{variance} describes all of the
+scatter. See "Measurement uncertainty" in \link{variance}.}
 
 \item{combine}{How the two segments combine above the
 breakpoint. \code{"replace"} (the default): the upper power law takes over
@@ -54,9 +62,12 @@ stages. \code{"growing"}: both power laws carry flow above the breakpoint,
 the lower one still rising with stage, as when flow spills onto a
 floodplain while the channel goes on carrying more. See Details.}
 
-\item{breakpoint}{A stage to hold the breakpoint \code{k} at. \code{NULL}, the
-default, estimates it, and then the next two arguments say where to
-look. Neither can be given with \code{breakpoint}.}
+\item{breakpoint}{A stage to hold the breakpoint \code{k} at, known from
+the site: the standard errors and limits then carry no uncertainty in
+it. Holding it at the estimate of an earlier fit treats an estimate
+as known, and makes the limits narrower than they should be. \code{NULL},
+the default, estimates it, and then the next two arguments say where
+to look. Neither can be given with \code{breakpoint}.}
 
 \item{breakpoint_range}{The lowest and the highest stage the estimated
 breakpoint may take. \code{NULL}, the default, keeps at least three
@@ -66,10 +77,10 @@ gaugings in each segment.}
 from, or several, each tried in turn. \code{NULL}, the default, tries 10
 spread evenly across the range. See Details.}
 
-\item{variance}{\ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#experimental}{\figure{lifecycle-experimental.svg}{options: alt='[Experimental]'}}}{\strong{[Experimental]}} How the variance of
-the gaugings about the curve is modelled: \code{var_prop()} (or \code{"prop"},
-the default), \code{var_const()} (or \code{"const"}), or \code{var_spec()} with
-each gauging's uncertainty. See \link{variance}.}
+\item{variance}{\ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#experimental}{\figure{lifecycle-experimental.svg}{options: alt='[Experimental]'}}}{\strong{[Experimental]}} How the gaugings
+scatter about the curve, beyond any \code{measurement_sd}: \code{var_prop()}
+(or \code{"prop"}, the default), \code{var_const()} (or \code{"const"}) or
+\code{var_linear()} (or \code{"linear"}). See \link{variance}.}
 
 \item{offset}{The offset of the lower segment, \code{c1} in Details: the
 stage at which the flow would stop. \code{NULL} (the default) estimates it;
@@ -91,15 +102,31 @@ measured from the breakpoint. \code{coef()} gives the same values by their
 model names (\code{a1}, \code{b1}, \code{c1}, ...), and printing the fit shows them
 with their standard errors. That one has none, and nor has the
 breakpoint \code{k}: the curve has a corner there, and the approximation
-behind the standard errors does not hold for it. \code{breakpoint_search} is a tibble with
+behind the standard errors does not hold for it. A given \code{offset} or
+\code{breakpoint} has none either, being known. \code{breakpoint_search} is a
+tibble with
 a row per starting breakpoint tried, \code{start}: the estimated breakpoint
 \code{k} it led to and the \code{loss} of that fit (see Details), both \code{NA}
 where the fit failed.
 }
 \description{
-Fit two-segment power-law rating curve using nls on untransformed data
+Fits two power laws that join at a breakpoint stage, for a river whose
+hydraulic control changes as it rises: a riffle that drowns out, or a
+channel that spills onto a floodplain. The breakpoint is estimated
+with the two power laws, by nonlinear least squares on the original
+scale of discharge, unless it is given.
 }
 \details{
+A two-segment curve has six parameters where \code{\link[=rc_powerlaw]{rc_powerlaw()}} has
+three, so it asks much more of the gaugings: plenty of them on each
+side of the breakpoint, and a change of control that shows in them.
+Fit a single power law first, and move to two segments only if its
+residuals bend at some stage, as \link[=plot.rating_curve]{plot()} with
+\code{what = "percent"} shows. Read the printed fit before using it: an
+exponent far from the 1.5 to 2.7 that weirs and channels give, or
+standard errors as large as the estimates, says the gaugings do not
+support two segments.
+
 With \code{h} the stage, the curve below the breakpoint \code{k} is
 \code{a1 (h - c1)^b1} however the segments combine. Above it:
 \itemize{
@@ -114,6 +141,12 @@ breakpoint: \code{"add"} holds it at its discharge at \code{k}, and \code{"growi
 lets it rise. Under \code{"add"} with \code{b2 > 1}, discharge stops rising with
 stage for an instant at the breakpoint. \code{"growing"} is the form BaRatin
 uses for a control that adds to another.
+
+The fit keeps the parameters within limits: the exponents \code{b1} and
+\code{b2} between 0 and 4, the coefficients at or above zero, the lower
+offset \code{c1} below the lowest gauging with flow, and the breakpoint
+with at least three gaugings on each side. An exponent that ends on a
+limit was not settled by the gaugings; printing the fit says so.
 
 Fitting proceeds in three steps, the last two repeated for each starting
 breakpoint:
@@ -136,13 +169,15 @@ The two-segment fit is sensitive to where it starts: from some starting
 breakpoints \code{nls()} fails outright, and from others it settles on a
 local optimum. Trying several starts guards against both. Of the fits that
 succeed, the one kept has the smallest loss, the quantity the fit
-minimises. Under \code{\link[=var_const]{var_const()}} and \code{\link[=var_spec]{var_spec()}}, that is the weighted
-residual sum of squares. Under \code{\link[=var_prop]{var_prop()}} it is not what you might
+minimises. Under \code{\link[=var_const]{var_const()}}, and wherever \code{measurement_sd} is
+given, that is the weighted residual sum of squares. Under \code{\link[=var_prop]{var_prop()}} it is not what you might
 expect: the reweighting does not minimise the sum of squared relative
 residuals, but settles where the Gamma quasi-likelihood is maximised, so
 the loss is \code{sum(discharge / fitted + log(fitted))}. See Wedderburn (1974)
 for quasi-likelihood. Under \code{\link[=var_prop]{var_prop()}}, fits whose reweighting converged
 are preferred. What each start led to is recorded in \code{breakpoint_search}.
+With \code{measurement_sd} or \code{\link[=var_linear]{var_linear()}}, the search recorded is the one
+made with the variances as finally estimated.
 
 Each start costs a full fit, and the bootstrap (\code{predict(method = "boot")})
 repeats the same search for every resample. That is deliberate: a resample's best fit is
@@ -156,8 +191,9 @@ then rest on that one start.
 
 A gauging with a discharge of zero is used as \code{\link[=rc_powerlaw]{rc_powerlaw()}} uses it;
 see "Gaugings of no flow" there. Under \code{\link[=var_prop]{var_prop()}} it is exact, and
-keeps the lower segment's offset, \code{c1}, at or above its stage. Under
-the other variance schemes it is a gauging like any other.
+keeps the lower segment's offset, \code{c1}, at or above its stage, where
+it is then held without uncertainty, as \code{\link[=rc_powerlaw]{rc_powerlaw()}} explains.
+Under the other variance schemes it is a gauging like any other.
 }
 
 \examples{
@@ -192,12 +228,12 @@ if (requireNamespace("RBaM", quietly = TRUE)) {
   )
   c(replace = repl$curve_parameters[["k"]], add = add$curve_parameters[["k"]])
 
-  # the reported uncertainty of each gauging
+  # the reported uncertainty of each gauging, and scatter beyond it
   rc_powerlaw2(
     discharge,
     stage,
     data = sauze,
-    variance = var_spec(sd = sauze$uncertainty_sd),
+    measurement_sd = uncertainty_sd,
     breakpoint_start = 1
   )
 

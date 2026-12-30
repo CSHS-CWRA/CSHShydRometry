@@ -25,6 +25,17 @@
 #' gaugings reach. In a residual plot they are residuals of the same type
 #' as the fitted gaugings, with scaled residuals divided by the scatter of
 #' a gauging at that stage, so that they compare with the limits drawn.
+#' That scatter includes each new gauging's `new_measurement_sd`.
+#'
+#' @section Measurement uncertainty:
+#' The limits drawn never include measurement uncertainty: it belongs to
+#' a gauging, not to a stage, so there is no band to draw for it. Where
+#' the fit was given the `measurement_sd` of its gaugings, the prediction
+#' limits are therefore for the true discharge, and a gauging can lie
+#' outside them by its own measurement error; a note says so. For limits
+#' that allow for a gauging's uncertainty, use
+#' [predict()][predict.rating_curve] with `new_measurement_sd`, and to
+#' check gaugings against them, [residuals()] with `type = "percentile"`.
 #'
 #' @section Hints:
 #' A residual plot carries a line or two of small text along the bottom,
@@ -37,7 +48,7 @@
 #' | `"scaled"` | any | A band of even width about zero supports your variance model. |
 #' | `"difference"` | constant | A megaphone shape suggests a non-constant variance model. |
 #' | `"difference"` | proportional, power or linear, or a fit on the log scale | A megaphone shape is expected under your variance model. |
-#' | `"difference"` | specified variances, alone or in a sum | The spread follows the variances you gave; check the scaled plot. |
+#' | `"difference"` | any, where the fit was given `measurement_sd` | The spread follows the uncertainties you gave; check the scaled plot. |
 #' | `"percent"` | proportional, or a fit on the log scale | A band of even width about zero is expected under your variance model. |
 #' | `"percent"` | any other | A band of even width about zero suggests a proportional variance model. |
 #'
@@ -70,8 +81,17 @@
 #'   prediction limits to draw, such as `0.95`, or `NULL` (the default) for
 #'   none; see [predict()]. Confidence limits are dashed and prediction
 #'   limits dotted, and a legend says which is which.
-#' @param new_stage,new_discharge The stage and discharge of gaugings the
-#'   curve was not fitted to, to draw as well.
+#' @param new_stage,new_discharge
+#'   <[`data-masking`][rlang::args_data_masking]> The stage and discharge
+#'   of gaugings the curve was not fitted to, to draw as well: vectors, or
+#'   expressions evaluated in `new_data`, such as column names.
+#' @param new_data Optional data frame in which `new_stage`,
+#'   `new_discharge` and `new_measurement_sd` are evaluated.
+#' @param new_measurement_sd <[`data-masking`][rlang::args_data_masking]>
+#'   The standard deviation of the measurement error of each new
+#'   gauging's discharge: one value for every new gauging, or one for
+#'   each. The default, 0, adds none. It is used by the scaled residuals
+#'   of the new gaugings only.
 #' @param colour_by `"month"` or `"half-month"` to colour the gaugings by
 #'   the time of year, or `NULL` (the default) for none; see "Dates".
 #' @param hint Whether to write what to look for along the bottom of a
@@ -106,8 +126,9 @@
 #'   fit_early,
 #'   what = "percent",
 #'   predlev = 0.95,
-#'   new_stage = late$stage,
-#'   new_discharge = late$discharge
+#'   new_data = late,
+#'   new_stage = stage,
+#'   new_discharge = discharge
 #' )
 #'
 #' # Recommended where the gaugings have dates: give them to the fit
@@ -132,8 +153,10 @@ plot.rating_curve <- function(
   what = c("curve", "difference", "scaled", "percent"),
   conflev = NULL,
   predlev = NULL,
+  new_data = NULL,
   new_stage = NULL,
   new_discharge = NULL,
+  new_measurement_sd = 0,
   colour_by = NULL,
   hint = TRUE
 ) {
@@ -142,6 +165,12 @@ plot.rating_curve <- function(
     colour_by <- rlang::arg_match(colour_by, c("month", "half-month"))
   }
   checkmate::assert_flag(hint)
+  new_stage <- in_new_data(rlang::enquo(new_stage), new_data)
+  new_discharge <- in_new_data(rlang::enquo(new_discharge), new_data)
+  new_measurement_sd <- in_new_data(
+    rlang::enquo(new_measurement_sd),
+    new_data
+  )
   if (is.null(new_stage) != is.null(new_discharge)) {
     stop(
       "`new_stage` and `new_discharge` must be given together.",
@@ -163,6 +192,13 @@ plot.rating_curve <- function(
     stop(
       "This fit has no dates. Give `date` when fitting the curve.",
       call. = FALSE
+    )
+  }
+  if (!is.null(predlev) && identical(x$variance$type, "sum")) {
+    message(
+      "Note: the prediction limits are for the true discharge. They leave ",
+      "out measurement uncertainty, so a gauging can lie outside them by ",
+      "its own."
     )
   }
   # The curve and its limits, over the gaugings and any new ones.
@@ -198,7 +234,9 @@ plot.rating_curve <- function(
         discharge = new_discharge,
         fit = stats::predict(x, new_stage = new_stage)$fit,
         type = what,
-        sd = if (what == "scaled") spread_at(x, new_stage)$scatter
+        sd = if (what == "scaled") {
+          spread_at(x, new_stage, new_measurement_sd)$scatter
+        }
       )
     }
     labels <- c(xlab = "Stage", ylab = residual_label(x, what))
@@ -365,10 +403,17 @@ qqnorm.rating_curve <- function(y, ..., hint = TRUE) {
 #' @param colour_by `"month"` or `"half-month"` to colour the gaugings by
 #'   the time of year, or `NULL` (the default) for none; see "Dates" in
 #'   [plot()][plot.rating_curve].
-#' @param new_stage,new_discharge,new_date The stage, discharge and date
-#'   of gaugings the curve was not fitted to, to draw as well, as
-#'   triangles. Their residuals are those of "New gaugings" in
+#' @param new_stage,new_discharge,new_date
+#'   <[`data-masking`][rlang::args_data_masking]> The stage, discharge
+#'   and date of gaugings the curve was not fitted to, to draw as well,
+#'   as triangles: vectors, or expressions evaluated in `new_data`, such
+#'   as column names. Their residuals are those of "New gaugings" in
 #'   [residuals()].
+#' @param new_data Optional data frame in which the arguments about new
+#'   gaugings are evaluated.
+#' @param new_measurement_sd <[`data-masking`][rlang::args_data_masking]>
+#'   The standard deviation of the measurement error of each new
+#'   gauging's discharge; see [residuals()]. The default, 0, adds none.
 #' @param hint Whether to write what to look for along the bottom of the
 #'   plot: "A drift or a step over time suggests the rating has
 #'   shifted.".
@@ -398,9 +443,11 @@ plot_time <- function(
   ...,
   what = c("scaled", "difference", "percent"),
   colour_by = NULL,
+  new_data = NULL,
   new_stage = NULL,
   new_discharge = NULL,
   new_date = NULL,
+  new_measurement_sd = 0,
   hint = TRUE
 ) {
   checkmate::assert_class(x, "rating_curve")
@@ -409,6 +456,13 @@ plot_time <- function(
     colour_by <- rlang::arg_match(colour_by, c("month", "half-month"))
   }
   checkmate::assert_flag(hint)
+  new_stage <- in_new_data(rlang::enquo(new_stage), new_data)
+  new_discharge <- in_new_data(rlang::enquo(new_discharge), new_data)
+  new_date <- in_new_data(rlang::enquo(new_date), new_data)
+  new_measurement_sd <- in_new_data(
+    rlang::enquo(new_measurement_sd),
+    new_data
+  )
   date <- x$gaugings[["date"]]
   if (is.null(date)) {
     stop(
@@ -434,7 +488,8 @@ plot_time <- function(
       x,
       type = what,
       new_stage = new_stage,
-      new_discharge = new_discharge
+      new_discharge = new_discharge,
+      new_measurement_sd = new_measurement_sd
     )
   }
   args <- list(...)
@@ -510,7 +565,9 @@ plot_time <- function(
 #' @seealso [plot()][plot.rating_curve] for the curve and the residuals
 #'   against stage, [plot_time()] for the residuals over time, and
 #'   [qqnorm()][qqnorm.rating_curve] for their distribution.
-#' @examplesIf CSHShydRometry:::bam_available()
+#' @examples
+#' # Not run: this needs BaM, which `install_bam()` installs.
+#' \dontrun{
 #' sauze <- sauze()
 #' riffle <- control_generic(
 #'   activation = prior_uniform(-1.5, 0),
@@ -526,11 +583,13 @@ plot_time <- function(
 #'   discharge,
 #'   stage,
 #'   data = sauze,
-#'   variance = var_spec(sd = sauze$uncertainty_sd) + var_linear(),
+#'   measurement_sd = uncertainty_sd,
+#'   variance = var_linear(),
 #'   control_lower = riffle,
 #'   control_upper = channel
 #' )
 #' plot_trace(fit)
+#' }
 #' @export
 plot_trace <- function(x, ..., hint = TRUE) {
   rlang::check_dots_empty()
@@ -675,8 +734,8 @@ residual_hint <- function(x, what) {
     scaled = paste(even, "supports your variance model."),
     difference = if (scheme == "const") {
       "A megaphone shape suggests a non-constant variance model."
-    } else if (scheme %in% c("spec", "sum")) {
-      "The spread follows the variances you gave; check the scaled plot."
+    } else if (scheme == "sum") {
+      "The spread follows the uncertainties you gave; check the scaled plot."
     } else {
       "A megaphone shape is expected under your variance model."
     },

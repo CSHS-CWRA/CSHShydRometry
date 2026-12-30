@@ -9,9 +9,11 @@ plot_time(
   ...,
   what = c("scaled", "difference", "percent"),
   colour_by = NULL,
+  new_data = NULL,
   new_stage = NULL,
   new_discharge = NULL,
   new_date = NULL,
+  new_measurement_sd = 0,
   hint = TRUE
 )
 }
@@ -28,10 +30,18 @@ default), \code{"difference"} or \code{"percent"}.}
 the time of year, or \code{NULL} (the default) for none; see "Dates" in
 \link[=plot.rating_curve]{plot()}.}
 
-\item{new_stage, new_discharge, new_date}{The stage, discharge and date
-of gaugings the curve was not fitted to, to draw as well, as
-triangles. Their residuals are those of "New gaugings" in
+\item{new_data}{Optional data frame in which the arguments about new
+gaugings are evaluated.}
+
+\item{new_stage, new_discharge, new_date}{<\code{\link[rlang:args_data_masking]{data-masking}}> The stage, discharge
+and date of gaugings the curve was not fitted to, to draw as well,
+as triangles: vectors, or expressions evaluated in \code{new_data}, such
+as column names. Their residuals are those of "New gaugings" in
 \code{\link[=residuals]{residuals()}}.}
+
+\item{new_measurement_sd}{<\code{\link[rlang:args_data_masking]{data-masking}}>
+The standard deviation of the measurement error of each new
+gauging's discharge; see \code{\link[=residuals]{residuals()}}. The default, 0, adds none.}
 
 \item{hint}{Whether to write what to look for along the bottom of the
 plot: "A drift or a step over time suggests the rating has

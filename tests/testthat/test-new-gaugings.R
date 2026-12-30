@@ -61,11 +61,18 @@ test_that("fitted gaugings have percentiles from their scaled residuals", {
   )
 })
 
-test_that("fits with no prediction limits give NA for new gaugings", {
+test_that("a loess fit places new gaugings too", {
   smooth <- rc_loess(discharge, stage, data = thompson)
-  expect_true(is.na(suppressMessages(
-    residuals(smooth, type = "percentile", new_stage = 2, new_discharge = 500)
-  )))
+  expect_no_message(
+    p <- residuals(
+      smooth,
+      type = "percentile",
+      new_stage = c(2, 2),
+      new_discharge = c(450, 600)
+    )
+  )
+  expect_true(all(p > 0 & p < 1))
+  expect_lt(p[1], p[2])
   expect_false(is.na(
     residuals(smooth, type = "percent", new_stage = 2, new_discharge = 500)
   ))

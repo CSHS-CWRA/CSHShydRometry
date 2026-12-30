@@ -25,28 +25,27 @@ test_that("dates are kept beside the gaugings, and change no fit", {
   gaugings$date[5] <- NA
   fitters <- list(rc_powerlaw, rc_powerlaw_log, rc_poly, rc_loess)
   for (fitter in fitters) {
-    plain <- fitter(discharge, stage, data = gaugings, na_action = "drop") |>
-      suppressMessages()
-    dated <- fitter(
+    plain <- suppressMessages(
+      fitter(discharge, stage, data = gaugings, na_action = "drop")
+    )
+    dated <- suppressMessages(fitter(
       discharge,
       stage,
       data = gaugings,
       date = date,
       na_action = "drop"
-    ) |>
-      suppressMessages()
+    ))
     expect_named(dated$gaugings, c("discharge", "stage", "date"))
     expect_identical(dated$gaugings$date, gaugings$date[-3])
     expect_equal(dated$curve_parameters, plain$curve_parameters)
   }
-  two <- rc_powerlaw2(
+  two <- suppressMessages(rc_powerlaw2(
     discharge,
     stage,
     data = gaugings,
     date = date,
     na_action = "drop"
-  ) |>
-    suppressMessages()
+  ))
   expect_identical(two$gaugings$date, gaugings$date[-3])
   expect_error(
     rc_powerlaw(discharge, stage, data = gaugings, date = seq_len(93)),
@@ -306,7 +305,24 @@ test_that("printing a fit shows the curve, the scatter and the departure", {
   for (fit in all_fits()) {
     expect_output(print(fit), "gaugings depart from the curve by")
   }
-  expect_error(summary.rating_curve)
+  # print() holds nothing back, so the summary of a fit is the fit
+  expect_identical(summary(fit), fit)
+  # and it ends with what a reader should not miss, where there is any
+  expect_length(fit_notes(dated), 0)
+  swapped <- rc_powerlaw(stage, discharge, data = thompson)
+  expect_output(print(swapped), "Note: the exponent b is 0\\.")
+  dry <- rbind(
+    thompson[c("discharge", "stage")],
+    tibble::tibble(discharge = 0, stage = -1)
+  )
+  expect_output(
+    print(rc_powerlaw(discharge, stage, data = dry)),
+    "Note: the offset is held at -1"
+  )
+  expect_length(
+    fit_notes(rc_powerlaw(discharge, stage, data = dry, variance = "const")),
+    0
+  )
 })
 
 test_that("the scatter's parameters are named for the standard deviation", {

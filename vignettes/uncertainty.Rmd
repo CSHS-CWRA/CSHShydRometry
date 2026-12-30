@@ -21,8 +21,11 @@ has_rbam <- requireNamespace("RBaM", quietly = TRUE)
 A rating curve turns a recorded stage into a discharge, and that discharge is
 uncertain. This vignette shows how CSHShydRometry puts limits on it, what the
 limits mean, and where they can mislead. The fits themselves are covered in
-`vignette("fitting")`, which also explains why the Thompson gaugings used here
-illustrate the methods rather than give a rating for any one period.
+`vignette("data-only")`. That vignette also shows that the rating of the
+Thompson River has shifted several times over the 30 years of gaugings used
+here. They are used together to illustrate the methods, and are not a rating
+for any one period; the section "Checking new gaugings" below comes back to
+the shifts.
 
 ```{r setup}
 library(CSHShydRometry)
@@ -42,30 +45,17 @@ library(CSHShydRometry)
   many gaugings there are. They are always wider than confidence limits.
 
 ```{r}
-fit <- rc_powerlaw(
-  discharge, stage,
-  data = thompson,
-  variance = "prop"
-)
-predict(fit, new_stage = c(1, 4, 8), conflev = 0.95, predlev = 0.95)
+fit <- rc_powerlaw(discharge, stage, data = thompson)
+predict(fit, c(1, 4, 8), conflev = 0.95, predlev = 0.95)
 ```
 
 Which to use depends on the question. Discharge averaged over a period, where
 the scatter of individual gaugings largely cancels, calls for confidence
 limits. Discharge at a particular moment calls for prediction limits.
+`plot()` draws either or both:
 
 ```{r}
-band <- predict(fit, conflev = 0.95, predlev = 0.95)
-
-plot(stage ~ discharge, data = thompson, col = "grey50",
-     xlab = "Discharge (m³/s)", ylab = "Stage (m)")
-lines(stage ~ fit, data = band, lwd = 2)
-lines(stage ~ ci_lwr, data = band, lty = 2)
-lines(stage ~ ci_upr, data = band, lty = 2)
-lines(stage ~ pi_lwr, data = band, lty = 3)
-lines(stage ~ pi_upr, data = band, lty = 3)
-legend("bottomright", c("Fitted curve", "95% confidence limits",
-       "95% prediction limits"), lty = 1:3, lwd = c(2, 1, 1), bty = "n")
+plot(fit, conflev = 0.95, predlev = 0.95, col = "grey50")
 ```
 
 ## The variance scheme shapes the limits
@@ -101,14 +91,13 @@ tibble::tibble(
 ```
 
 Under `var_const()` the prediction band is nearly as wide at low flow as at
-high flow, which is implausible here: the gaugings in `vignette("fitting")`
-scatter in proportion to the flow. Under `var_prop()` the band is narrow at
+high flow, which is implausible here: the gaugings scatter in proportion
+to the flow. Under `var_prop()` the band is narrow at
 low flow and wide at high flow, as the gaugings are.
 
-Under `var_spec()`, each gauging's variance is supplied, up to a common
-factor, rather than modelled, so the fit says nothing about the scatter of a
-new gauging. Its prediction limits come back as `NA`, while its confidence
-limits are computed as usual.
+Where the gaugings come with a measurement uncertainty of their own, it
+goes in as `measurement_sd`, and the scheme describes only the scatter
+beyond it; see "Gaugings with known uncertainty" below.
 
 ## What the limits assume
 
@@ -119,13 +108,11 @@ on it directly: they are only as good as the assumed shape of the scatter,
 and if it is skewed or has heavy tails they can miss, especially at high
 levels such as 0.99. So look at the residuals before relying on prediction
 limits. The scaled residuals, each divided by its estimated standard
-deviation, are the ones to check. Here, for the power law under
-`var_prop()`, they look roughly normal according to a Q-Q plot:
+deviation, are the ones to check, and `qqnorm()` draws their Q-Q plot.
+Here, for the power law under `var_prop()`, they look roughly normal:
 
-```{r, fig.height = 3.4}
-scaled <- residuals(fit, type = "scaled")
-qqnorm(scaled, main = "Residuals, in standard deviations")
-qqline(scaled)
+```{r}
+qqnorm(fit)
 ```
 
 Even with normal scatter, the curve is nonlinear in its parameters, so its
@@ -149,7 +136,8 @@ c(below = p$fit - p$pi_lwr, above = p$pi_upr - p$fit)
 
 The curve itself estimates the geometric mean discharge, which is below the
 arithmetic mean by a factor that grows with the scatter. With scatter of
-about `r round(sqrt(mean(residuals(fit_log, type = "percent")^2)))`% here, the difference is small:
+about `r round(sqrt(mean(residuals(fit_log, type = "percent")^2)))`%
+here, the difference is small:
 
 ```{r}
 fit_log$a_corrected / fit_log$curve_parameters$a
@@ -165,15 +153,16 @@ that are too narrow:
 
 ```{r}
 fixed <- rc_powerlaw_log(
-  discharge, stage,
+  discharge,
+  stage,
   data = thompson,
-  offset = fit_log$curve_parameters$c
+  offset = coef(fit_log)[["c"]]
 )
 ci_widths <- function(fit, at) {
   p <- predict(fit, new_stage = at, conflev = 0.95)
   p$ci_upr - p$ci_lwr
 }
-c(c_estimated = ci_widths(fit_log, 3), c_fixed = ci_widths(fixed, 3))
+c(estimated = ci_widths(fit_log, 3), fixed = ci_widths(fixed, 3))
 ```
 
 ## Beyond the gaugings
@@ -229,7 +218,8 @@ A curve is fitted to the gaugings on hand, and new ones keep coming. Each
 is a chance to ask whether the curve still describes the river. The way to
 look at a new gauging is the same as for the fitted ones, through its
 residual: `residuals()` and `plot()` take new gaugings, as `new_stage` and
-`new_discharge`, and give their residuals about the fitted curve.
+`new_discharge`, and give their residuals about the fitted curve. Both
+can be columns of a data frame given as `new_data`.
 
 To see this at work, hold back the recent Thompson gaugings. Fit a curve to
 those before 2015, and treat the rest as new:
@@ -237,12 +227,7 @@ those before 2015, and treat the rest as new:
 ```{r}
 early <- subset(thompson, date < as.Date("2015-01-01"))
 late <- subset(thompson, date >= as.Date("2015-01-01"))
-fit_early <- rc_powerlaw(
-  discharge,
-  stage,
-  data = early,
-  variance = "prop"
-)
+fit_early <- rc_powerlaw(discharge, stage, data = early, date = date)
 ```
 
 Each type of residual says something different about a new gauging:
@@ -259,8 +244,9 @@ late_residuals <- function(type) {
   residuals(
     fit_early,
     type = type,
-    new_stage = late$stage,
-    new_discharge = late$discharge
+    new_data = late,
+    new_stage = stage,
+    new_discharge = discharge
   )
 }
 checked <- tibble::tibble(
@@ -280,8 +266,9 @@ plot(
   fit_early,
   what = "percent",
   predlev = 0.95,
-  new_stage = late$stage,
-  new_discharge = late$discharge,
+  new_data = late,
+  new_stage = stage,
+  new_discharge = discharge,
   col = "grey50"
 )
 ```
@@ -295,20 +282,22 @@ longest <- max(runs$lengths[runs$values])
 Taken one at a time, the new gaugings look fine: `r sum(outside)` of the
 `r nrow(late)` is outside the limits, and one in twenty is expected there by
 chance. So a single gauging says little. A pattern says more, and it shows
-when the departures are plotted in the order the gaugings were made:
+when the departures are plotted in the order the gaugings were made, which
+`plot_time()` does for a fit that was given the dates:
 
 ```{r}
-plot(
-  checked$date,
-  checked$percent,
-  pch = 17,
-  xlab = "Date of gauging",
-  ylab = "Departure from the curve (%)"
+plot_time(
+  fit_early,
+  what = "percent",
+  new_data = late,
+  new_stage = stage,
+  new_discharge = discharge,
+  new_date = date,
+  xlim = as.Date(c("2010-01-01", "2025-01-01"))
 )
-abline(h = 0, col = "grey")
 ```
 
-The gaugings up to 2017 sit a little above the curve. Then, from 2019 to
+The new gaugings up to 2017 sit a little above the curve. Then, from 2019 to
 2022, `r longest` in a row fall below it, at low and high stages alike,
 before they return above. A gauging falls below the curve about half the
 time by chance, so a run that long is no accident, although no one gauging
@@ -333,19 +322,16 @@ $$
 
 The square root is the prediction standard deviation, which the prediction
 limits are built from, and which the `"scaled"` and `"percentile"`
-residuals of a new gauging use. `predict()` returns it with
-`pred_sd = TRUE`:
+residuals of a new gauging use. `predict()` returns it, as the column
+`pred_sd`, with `include_pred_sd = TRUE`:
 
 ```{r}
-predict(fit_early, new_stage = c(2, 8, 10), pred_sd = TRUE)
+predict(fit_early, new_stage = c(2, 8, 10), include_pred_sd = TRUE)
 ```
 
 Relative to the fitted discharge, it is smallest among the gaugings and
 rises beyond the highest one, where the curve is least certain, so a new
-gauging up there has to depart further before it stands out. For a
-fit with no prediction limits (`rc_loess()`, or variances given with
-`var_spec()`), the `"scaled"` and `"percentile"` residuals of a new gauging
-are `NA`, and the `"percent"` residual still works.
+gauging up there has to depart further before it stands out.
 
 ## Bootstrap limits
 
@@ -412,7 +398,7 @@ fit2 <- rc_powerlaw2(
   discharge,
   stage,
   data = sauze,
-  variance = var_spec(sd = sauze$uncertainty_sd)
+  measurement_sd = uncertainty_sd
 )
 k <- fit2$curve_parameters$k
 near_k <- seq(k - 0.5, k + 0.5, length.out = 51)
@@ -457,9 +443,12 @@ par(op)
 
 The delta band jumps at the breakpoint: just above it, the band is several
 times wider than just below. The jump comes from the approximation, not the
-data, and the bootstrap band has none. In a simulation study, a nominal 95%
-delta interval covered the true curve only about two-thirds of the time just
-above the breakpoint, against roughly 97% for the bootstrap.
+data, and the bootstrap band has none. Near the breakpoint, then, a delta
+interval cannot be relied on to cover the true curve as often as its level
+says, and the bootstrap's is the one to use.
+
+A breakpoint that is known, and given to `rc_powerlaw2()` as `breakpoint`,
+is not estimated, and the delta method is then sound on both sides of it.
 
 The bootstrap costs a full refit per resample, and the refits repeat the
 search over starting breakpoints. So use `"delta"` for a quick look, and
@@ -467,41 +456,58 @@ search over starting breakpoints. So use `"delta"` for a quick look, and
 
 ## Gaugings with known uncertainty
 
-The Sauze gaugings each come with a standard uncertainty. `var_spec()`
-alone uses those for their shape only: it weights the gaugings by them,
-and estimates one overall scale. It cannot say how a new gauging would
-scatter, so it has no prediction limits:
+The measurement error of a gauging is the difference between the
+discharge it measured and the river's discharge at the time. The Sauze
+gaugings each come with its standard deviation, in cubic metres per
+second. The fit above was given them as `measurement_sd`. It
+takes them at their word, and its variance scheme describes only the
+scatter they leave unexplained: the rating itself moving a little
+between gaugings, say. Here that scatter is taken as proportional to the
+flow, the default.
+
+```{r, eval = has_rbam}
+fit2
+```
+
+Under "Scatter", `scale` is the standard deviation of the scatter beyond
+measurement, as a fraction of the flow. A value of zero would mean the
+gaugings scatter no more than their uncertainties say.
+
+Knowing the measurement uncertainty settles what the limits are for.
+There are three things to put limits on at a stage, each wider than the
+one before:
+
+1. The curve: the confidence limits.
+2. The river's true discharge: the curve's uncertainty, and the scatter
+   beyond measurement.
+3. A gauging: the true discharge, and the measurement error of that
+   gauging.
+
+The prediction limits of this fit are for the second:
 
 ```{r, eval = has_rbam}
 at <- c(0.5, 2, 5)
-predict(fit2, new_stage = at, predlev = 0.95)
+predict(fit2, new_stage = at, conflev = 0.95, predlev = 0.95)
 ```
 
-Adding a variance scheme to them takes the uncertainties at their word,
-in cubic meters per second, and estimates the scatter they leave
-unexplained: the rating itself moving a little between gaugings, say.
-Here that scatter is taken as proportional to the flow.
+The third needs the uncertainty of the gauging in question, which
+differs from one gauging to the next, and is not known until the gauging
+is made. Give it as `new_measurement_sd`, one value for each stage, and
+the limits are for that gauging:
 
 ```{r, eval = has_rbam}
-fit3 <- rc_powerlaw2(
-  discharge,
-  stage,
-  data = sauze,
-  variance = var_spec(sd = sauze$uncertainty_sd) + var_prop()
+predict(
+  fit2,
+  new_stage = at,
+  predlev = 0.95,
+  new_measurement_sd = c(1, 10, 40)
 )
-fit3
 ```
 
-Under "Scatter", `scale` is the standard deviation of the extra
-scatter, as a fraction of the flow. A value of zero would mean the
-gaugings scatter no more than their uncertainties say.
+`residuals()` takes it too, so that a new gauging is checked against
+limits that allow for how well it was measured. A band drawn by `plot()`
+never includes it, since it belongs to a gauging and not to a stage, and
+`plot()` says so.
 
-```{r, eval = has_rbam}
-predict(fit3, new_stage = at, conflev = 0.95, predlev = 0.95)
-```
-
-These prediction limits are for the discharge a perfect gauging would
-find: the uncertainty of the curve and the extra scatter, without the
-measurement error of the new gauging, which is not known until it is
-made. `var_linear()` estimates both a constant part and a proportional
-part; see `?variance` for how these fits are made.
+`var_linear()` estimates both a constant part and a proportional part of
+the scatter; see `?variance` for how these fits are made.

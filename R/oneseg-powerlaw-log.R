@@ -31,7 +31,7 @@
 #' uncertainty in \eqn{c} is left out.
 #'
 #' @section Variance:
-#' There is no `variance` argument. Equal scatter on the log scale already
+#' There is no `variance` argument, and no `measurement_sd`. Equal scatter on the log scale already
 #' means a standard deviation proportional to the flow, which is usually why
 #' one would model the variance of a fit on the original scale, so it is not
 #' implemented here. Taking logs does not always even out the scatter
@@ -109,6 +109,7 @@ rc_powerlaw_log <- function(
       call. = FALSE
     )
   }
+  check_data_not_first(rlang::enquo(discharge), "rc_powerlaw_log")
   rlang::check_dots_empty()
   checkmate::assert_data_frame(data, null.ok = TRUE)
   rlang::check_required(discharge)
@@ -141,19 +142,22 @@ rc_powerlaw_log <- function(
   }
   c <- offset
   if (is.null(c)) {
-    # starting estimates from a straight line on the log-log scale
-    cstart <- min(stage) - 0.1 * (max(stage) - min(stage))
-    lm_mod <- stats::lm(log(discharge) ~ log(stage - cstart))
-    mod <- stats::nls(
-      log(discharge) ~ b0 + b1 * log(stage - c),
-      data = data.frame(discharge = discharge, stage = stage),
-      start = list(
-        b0 = unname(stats::coef(lm_mod)[1]),
-        b1 = unname(stats::coef(lm_mod)[2]),
-        c = cstart
-      ),
-      control = nls_control
-    )
+    # from a starting offset, with the other starting estimates from a
+    # straight line on the log-log scale
+    fit_from <- function(cstart) {
+      lm_mod <- stats::lm(log(discharge) ~ log(stage - cstart))
+      stats::nls(
+        log(discharge) ~ b0 + b1 * log(stage - c),
+        data = data.frame(discharge = discharge, stage = stage),
+        start = list(
+          b0 = unname(stats::coef(lm_mod)[1]),
+          b1 = unname(stats::coef(lm_mod)[2]),
+          c = cstart
+        ),
+        control = nls_control
+      )
+    }
+    mod <- fit_from_offsets(fit_from, discharge, stage, offset = NULL)
     coefs <- stats::coef(mod)
     log_a <- coefs[["b0"]]
     b <- coefs[["b1"]]
@@ -195,23 +199,29 @@ predict.rc_powerlaw_log <- function(
   object,
   new_stage = NULL,
   ...,
+  new_data = NULL,
   conflev = NULL,
   predlev = NULL,
-  pred_sd = FALSE,
+  include_pred_sd = FALSE,
+  new_measurement_sd = 0,
   method = method_delta()
 ) {
   method <- resolve_method(method)
-  checkmate::assert_flag(pred_sd)
-  checkmate::assert_number(conflev, null.ok = TRUE, lower = 0, upper = 1)
-  checkmate::assert_number(predlev, null.ok = TRUE, lower = 0, upper = 1)
+  checkmate::assert_flag(include_pred_sd)
   rlang::check_dots_empty()
+  new_stage <- in_new_data(rlang::enquo(new_stage), new_data)
+  new_measurement_sd <- in_new_data(
+    rlang::enquo(new_measurement_sd),
+    new_data
+  )
   predict_rows(
     object,
     new_stage,
     conflev,
     predlev,
-    pred_sd,
+    include_pred_sd,
     dry = method$name == "delta",
+    new_measurement_sd = new_measurement_sd,
     compute = function(new_stage) {
       if (method$name == "boot") {
         return(boot_limits(
@@ -219,7 +229,7 @@ predict.rc_powerlaw_log <- function(
           new_stage = new_stage,
           conflev = conflev,
           predlev = predlev,
-          pred_sd = pred_sd,
+          pred_sd = include_pred_sd,
           settings = method
         ))
       }
@@ -268,7 +278,7 @@ predict.rc_powerlaw_log <- function(
         out_df <- cbind(out_df, as.data.frame(pi_mat))
       }
       out_df <- tibble::as_tibble(out_df)
-      if (pred_sd) {
+      if (include_pred_sd) {
         out_df <- add_pred_sd(out_df, object)
       }
       out_df

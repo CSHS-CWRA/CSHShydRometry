@@ -12,10 +12,10 @@ sauze()
 \value{
 A tibble of 38 gaugings, with columns:
 \describe{
-\item{\code{stage}}{Stage, in meters.}
-\item{\code{discharge}}{Discharge, in cubic meters per second.}
+\item{\code{stage}}{Stage, in metres.}
+\item{\code{discharge}}{Discharge, in cubic metres per second.}
 \item{\code{uncertainty_sd}}{The standard uncertainty of the discharge, in
-cubic meters per second.}
+cubic metres per second.}
 }
 }
 \description{

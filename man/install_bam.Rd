@@ -2,12 +2,16 @@
 % Please edit documentation in R/bayes.R
 \name{install_bam}
 \alias{install_bam}
+\alias{bam_available}
 \title{Install BaM}
 \usage{
 install_bam()
+
+bam_available()
 }
 \value{
-The path to the BaM program, invisibly.
+\code{install_bam()}: the path to the BaM program, invisibly.
+\code{bam_available()}: \code{TRUE} or \code{FALSE}.
 }
 \description{
 Downloads BaM, the program that samples the posterior for
@@ -19,8 +23,13 @@ package already knows of a copy, nothing is downloaded.
 \details{
 The download is done by \code{RBaM::downloadBaM()}, from BaM's releases on
 GitHub, and RBaM is told where the program is.
+
+\code{bam_available()} says whether Bayesian fits can run here: whether
+the RBaM package is installed and BaM has been found. Use it to skip
+code that needs them, as the examples of \code{\link[=rc_powerlaw_bayes]{rc_powerlaw_bayes()}} do.
 }
 \examples{
+bam_available()
 \dontrun{
 install_bam()
 }

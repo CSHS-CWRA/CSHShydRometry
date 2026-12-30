@@ -3,9 +3,10 @@
 
 # The gaugings with a reported uncertainty, and variances from it: the
 # uncertainty is a percentage of the discharge at two standard deviations.
+# the Thompson's gaugings that have a reported uncertainty
 spec_data <- function() {
   d <- thompson[!is.na(thompson$uncertainty_pct), ]
-  d$variance <- (d$uncertainty_pct / 100 * d$discharge / 2)^2
+  d$uncertainty_sd <- d$uncertainty_pct / 100 * d$discharge / 2
   skip_if(nrow(d) < 10, "too few gaugings with a reported uncertainty")
   d
 }
@@ -137,14 +138,18 @@ test_that("where scatter is left at no flow, no flow is a gauging like any", {
   expect_false(is.na(vcov(fit)["c", "c"]))
   # and gaugings with flow below it are no error
   d <- with_dry(0.5)
-  schemes <- list(
-    var_const(),
-    var_linear(),
-    var_spec(sd = pmax(0.05 * d$discharge, 1)),
-    var_spec(sd = pmax(0.05 * d$discharge, 1)) + var_prop()
+  fits <- list(
+    rc_powerlaw(discharge, stage, data = d, variance = var_const()),
+    rc_powerlaw(discharge, stage, data = d, variance = var_linear()),
+    # measurement uncertainty leaves scatter at no flow too
+    rc_powerlaw(
+      discharge,
+      stage,
+      data = d,
+      measurement_sd = pmax(0.05 * discharge, 1)
+    )
   )
-  for (variance in schemes) {
-    fit <- rc_powerlaw(discharge, stage, data = d, variance = variance)
+  for (fit in fits) {
     expect_equal(nobs(fit), nrow(d))
     expect_true(all(is.finite(coef(fit))))
   }
@@ -217,12 +222,17 @@ test_that("a missing value is an error, or dropped on request", {
   )
 })
 
-test_that("a gauging whose variance is missing cannot be used", {
+test_that("a gauging whose measurement_sd is missing cannot be used", {
   # most of the Thompson's gaugings have no uncertainty reported
-  v <- (thompson$uncertainty_pct / 100 * thompson$discharge / 2)^2
+  known <- !is.na(thompson$uncertainty_pct)
   expect_error(
-    rc_powerlaw(discharge, stage, data = thompson, variance = var_spec(var = v)),
-    "74 of 93 gaugings have a missing value .*var_spec.*: 74"
+    rc_powerlaw(
+      discharge,
+      stage,
+      data = thompson,
+      measurement_sd = uncertainty_pct / 100 * discharge / 2
+    ),
+    "74 of 93 gaugings have a missing value .*measurement_sd.*: 74"
   )
   expect_message(
     fit <- rc_powerlaw(
@@ -231,62 +241,73 @@ test_that("a gauging whose variance is missing cannot be used", {
       data = thompson,
       date = date,
       na_action = "drop",
-      variance = var_spec(var = v) + var_prop()
+      measurement_sd = uncertainty_pct / 100 * discharge / 2
     ),
     "Fitted without 74 of 93"
   )
   # the fit reports the gaugings it used, with their dates
   expect_equal(nobs(fit), 19L)
-  expect_identical(fit$gaugings$date, thompson$date[!is.na(v)])
+  expect_identical(fit$gaugings$date, thompson$date[known])
   expect_length(fit$weights_used, 19L)
+  expect_named(
+    fit$gaugings,
+    c("discharge", "stage", "measurement_sd", "date")
+  )
 })
 
-test_that("var_spec() takes a vector, not a column of the fit's data", {
+test_that("measurement_sd is a column of the fit's data, or a vector", {
   d <- spec_data()
-  d$uncertainty_sd <- d$uncertainty_pct / 100 * d$discharge / 2
-  # evaluated where it is called, so a bare column name is not found
-  expect_error(var_spec(sd = uncertainty_sd), "uncertainty_sd")
-  expect_error(var_spec(var = "not numbers"))
-  # one of sd and var, by name
-  expect_error(var_spec(1:3), "must be empty")
-  expect_error(var_spec(sd = 1:3, var = 1:3), "Exactly one of")
-  expect_error(var_spec(), "One of")
-  expect_equal(var_spec(sd = 1:3), var_spec(var = (1:3)^2))
   fits <- list(
-    rc_powerlaw(discharge, stage, data = d, variance = var_spec(sd = d$uncertainty_sd)),
-    rc_poly(discharge, stage, data = d, variance = var_spec(sd = d$uncertainty_sd)),
-    rc_loess(discharge, stage, data = d, variance = var_spec(sd = d$uncertainty_sd),
-             span = 1)
+    rc_powerlaw(discharge, stage, data = d, measurement_sd = uncertainty_sd),
+    rc_poly(discharge, stage, data = d, measurement_sd = uncertainty_sd),
+    rc_loess(
+      discharge,
+      stage,
+      data = d,
+      measurement_sd = uncertainty_sd,
+      span = 1
+    ),
+    # a vector from outside the data
+    rc_powerlaw(d$discharge, d$stage, measurement_sd = d$uncertainty_sd)
   )
   for (fit in fits) {
+    expect_equal(fit$gaugings$measurement_sd, d$uncertainty_sd)
     expect_equal(fit$settings$variance$values, d$uncertainty_sd^2)
   }
+  expect_error(
+    rc_powerlaw(discharge, stage, data = d, measurement_sd = "a lot")
+  )
 })
 
-test_that("specified variances stay aligned when gaugings are dropped", {
+test_that("measurement_sd stays aligned when gaugings are dropped", {
   d <- spec_data()
-  w <- d$variance
   d$discharge[2] <- NA
   fit <- suppressMessages(rc_powerlaw(
     discharge,
     stage,
     data = d,
     na_action = "drop",
-    variance = var_spec(var = w)
+    measurement_sd = uncertainty_sd
   ))
-  expect_equal(fit$weights_used, 1 / w[-2])
+  expect_equal(fit$gaugings$measurement_sd, d$uncertainty_sd[-2])
 })
 
-test_that("weights of the wrong length are an error", {
-  expect_error(rc_powerlaw(discharge, stage, data = thompson, variance = var_spec(var = 1:3)))
-  expect_error(rc_poly(discharge, stage, data = thompson, variance = var_spec(var = 1:3)))
-  expect_error(rc_loess(discharge, stage, data = thompson, variance = var_spec(var = 1:3)))
+test_that("a measurement_sd of the wrong length is an error", {
+  for (fitter in list(rc_powerlaw, rc_poly, rc_loess)) {
+    expect_error(
+      fitter(discharge, stage, data = thompson, measurement_sd = 1:3),
+      "measurement_sd"
+    )
+  }
 })
 
 test_that("invalid levels are rejected", {
   fit <- rc_powerlaw(discharge, stage, data = thompson)
-  expect_error(predict(fit, new_stage = 3, conflev = 1.5))
-  expect_error(predict(fit, new_stage = 3, predlev = -0.1))
+  expect_error(predict(fit, new_stage = 3, conflev = 1.5), "between 0 and 1")
+  expect_error(predict(fit, new_stage = 3, predlev = -0.1), "between 0 and 1")
+  # a percentage is the likely slip, and the message gives the fix
+  expect_error(predict(fit, new_stage = 3, conflev = 95), "give 0.95")
+  expect_error(rating_table(fit, predlev = 90), "give 0.9")
 })
 
 test_that("an unknown weighting scheme is an error", {
@@ -317,17 +338,6 @@ test_that("rc_powerlaw: proportional weights give sensible limits", {
   expect_true(all(p$pi_lwr < p$ci_lwr & p$ci_upr < p$pi_upr))
   # constant coefficient of variation: the prediction band widens with flow
   expect_true(all(diff(p$pi_upr - p$pi_lwr) > 0))
-})
-
-test_that("rc_powerlaw: specified weights give NA prediction limits with a note", {
-  d <- spec_data()
-  fit <- rc_powerlaw(discharge, stage, data = d, variance = var_spec(var = d$variance))
-  expect_message(
-    p <- predict(fit, new_stage = c(1, 3), conflev = 0.95, predlev = 0.95),
-    "specified weights"
-  )
-  expect_true(all(is.finite(p$ci_lwr)))
-  expect_true(all(is.na(p$pi_upr)))
 })
 
 # -- rc_poly -------------------------------------------------------------------
@@ -361,18 +371,6 @@ test_that("rc_poly: proportional weights fit and give limits", {
   expect_true(all(p$pi_lwr < p$ci_lwr & p$ci_upr < p$pi_upr))
 })
 
-test_that("rc_poly: specified weights give NA prediction limits with a note", {
-  d <- spec_data()
-  fit <- rc_poly(discharge, stage, data = d, variance = var_spec(var = d$variance))
-  expect_equal(fit$settings$variance$type, "spec")
-  expect_message(
-    p <- predict(fit, new_stage = c(1, 3), conflev = 0.95, predlev = 0.95),
-    "specified weights"
-  )
-  expect_true(all(is.finite(p$ci_lwr)))
-  expect_true(all(is.na(p$pi_lwr)))
-})
-
 # -- rc_loess ------------------------------------------------------------------
 
 test_that("rc_loess: every weighting fits", {
@@ -380,8 +378,13 @@ test_that("rc_loess: every weighting fits", {
   fits <- list(
     none = rc_loess(discharge, stage, data = thompson),
     prop = rc_loess(discharge, stage, data = thompson, variance = "prop"),
-    spec = rc_loess(discharge, stage, data = d, variance = var_spec(var = d$variance),
-                    span = 1)
+    known = rc_loess(
+      discharge,
+      stage,
+      data = d,
+      measurement_sd = uncertainty_sd,
+      span = 1
+    )
   )
   for (nm in names(fits)) {
     p <- predict(fits[[nm]], new_stage = 3, conflev = 0.95)
@@ -397,13 +400,71 @@ test_that("rc_loess: without extrapolation, stages outside the data give NA", {
   expect_true(is.finite(p$fit[2]))
 })
 
-test_that("rc_loess: prediction limits are NA with a note", {
-  fit <- rc_loess(discharge, stage, data = thompson)
-  expect_message(
-    p <- predict(fit, new_stage = 3, predlev = 0.95),
-    "not implemented"
+test_that("rc_loess: prediction limits add a gauging's scatter", {
+  for (scheme in c("prop", "const")) {
+    fit <- rc_loess(discharge, stage, data = thompson, variance = scheme)
+    expect_no_message(
+      p <- predict(fit, new_stage = 3, conflev = 0.95, predlev = 0.95)
+    )
+    # the curve's standard error and the scatter, added as variances
+    tq <- qt(0.975, residual_df(fit))
+    se <- (p$ci_upr - p$fit) / tq
+    scatter <- fit$rse * if (scheme == "prop") p$fit else 1
+    expect_equal(p$pi_upr, p$fit + tq * sqrt(se^2 + scatter^2))
+    expect_equal(p$fit - p$pi_lwr, p$pi_upr - p$fit)
+  }
+  # the degrees of freedom are those predict.loess() uses
+  expect_equal(
+    residual_df(fit),
+    predict(fit$model, data.frame(stage = 3), se = TRUE)$df
   )
-  expect_true(is.na(p$pi_lwr))
+})
+
+test_that("a power law is fitted from a second start if the first fails", {
+  # gaugings that nls() cannot fit from the usual starting offset
+  h <- c(1.01, 1.11, 1.15, 1.22, 1.89, 2.08, 2.69, 2.98)
+  q <- c(11.3, 19, 15.4, 16.7, 37.9, 38.9, 74.1, 102.6)
+  usual <- min(h) - 0.1 * diff(range(h))
+  line <- coef(lm(log(q) ~ log(h - usual)))
+  expect_error(nls(
+    log(q) ~ b0 + b1 * log(h - c),
+    start = list(b0 = line[[1]], b1 = line[[2]], c = usual),
+    control = nls.control(maxiter = 1000, tol = 1e-6)
+  ))
+  expect_s3_class(rc_powerlaw_log(q, h), "rc_powerlaw_log")
+  expect_s3_class(rc_powerlaw(q, h), "rc_powerlaw")
+  # an exponent no control gives is pointed out
+  expect_output(print(rc_powerlaw_log(q, h)), "Note: the exponent b is")
+})
+
+test_that("a power law that cannot be fitted says what to do", {
+  # an exponential: fitted better the lower the offset is put
+  h <- 1:8
+  q <- exp(h / 2)
+  expect_error(rc_powerlaw_log(q, h), "do not say where the flow would stop")
+  expect_error(rc_powerlaw(q, h), "give it as `offset`")
+  expect_error(rc_powerlaw(q, h, offset = 0.99999), "with the offset at")
+})
+
+test_that("a data frame given first is named as the slip", {
+  expect_error(rc_powerlaw(thompson, discharge, stage), "data = gaugings")
+  expect_error(rc_powerlaw_log(thompson, discharge, stage), "data = gaugings")
+  expect_error(rc_poly(thompson, discharge, stage), "data = gaugings")
+  expect_error(rc_loess(thompson, discharge, stage), "data = gaugings")
+  expect_error(rc_powerlaw2(thompson, discharge, stage), "data = gaugings")
+  expect_error(
+    rc_powerlaw_bayes(thompson, discharge, stage),
+    "rc_powerlaw_bayes\\(discharge, stage, data = gaugings\\)"
+  )
+  expect_error(rc_powerlaw2_bayes(thompson, discharge), "data = gaugings")
+})
+
+test_that("a polynomial needs more gaugings than coefficients", {
+  expect_error(rc_poly(1:3, c(1, 2, 4), degree = 3), "4 parameters")
+  # the curve is written out whatever the degree
+  fit <- rc_poly(discharge, stage, data = thompson, degree = 11, variance = "const")
+  expect_match(curve_label(fit), "b11 stage\\^11$")
+  expect_no_match(curve_label(fit), "NA")
 })
 
 # -- log scale -----------------------------------------------------------------

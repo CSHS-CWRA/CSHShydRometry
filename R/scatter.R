@@ -1,36 +1,12 @@
 # Variance schemes whose scatter is estimated alongside known variances:
-# var_linear(), and sums such as var_spec() + var_prop().
+# var_linear(), and any scheme where the gaugings have a `measurement_sd`.
 
 #' @rdname variance
 #' @export
-var_linear <- function() {
-  new_variance("linear")
-}
-
-
-#' @param e1,e2 Variance schemes to add: `var_spec()` and one of
-#'   `var_const()`, `var_prop()` or `var_linear()`, in either order.
-#' @rdname variance
-#' @export
-`+.rc_variance` <- function(e1, e2) {
-  if (missing(e2) || !inherits(e1, "rc_variance") ||
-    !inherits(e2, "rc_variance")) {
-    stop("A variance scheme can only be added to another.", call. = FALSE)
-  }
-  types <- c(e1$type, e2$type)
-  known <- types == "spec"
-  if (sum(known) != 1L || !types[!known] %in% c("const", "prop", "linear")) {
-    stop(
-      "Variance schemes add as `var_spec()` plus one of `var_const()`, ",
-      "`var_prop()` or `var_linear()`.",
-      call. = FALSE
-    )
-  }
-  new_variance(
-    "sum",
-    values = list(e1, e2)[[which(known)]]$values,
-    scatter = types[!known]
-  )
+var_linear <- function(tol = 1e-6, maxiter = 50) {
+  checkmate::assert_number(tol, lower = 0)
+  checkmate::assert_count(maxiter, positive = TRUE)
+  new_variance("linear", tol = tol, maxiter = maxiter)
 }
 
 
@@ -115,7 +91,8 @@ estimate_scatter <- function(residual, mu, known, shape, df) {
 
 #' Fit a curve with scatter estimated beside known variances
 #'
-#' The fit behind `var_linear()` and sums of schemes. Each gauging's
+#' The fit behind `var_linear()`, and behind any scheme where the gaugings
+#' have a `measurement_sd`. Each gauging's
 #' variance is its known part plus the scatter's, and the scatter's
 #' parameters are not known, so the weights are not either. The fit goes in
 #' rounds: fit the curve with the current variances, by the fitting
@@ -130,7 +107,10 @@ estimate_scatter <- function(residual, mu, known, shape, df) {
 #'   complete gaugings.
 #' @param settings The fitting function's other arguments, as a list.
 #' @param warm Function of a fit, returning arguments to override in later
-#'   rounds, to start them from that fit.
+#'   rounds, to start them from that fit. Once the rounds settle from such
+#'   a start, the fit is made once more as `settings` has it, under the same
+#'   variances, and that fit is the one kept: what it records of its own
+#'   search is then whole, and a better fit elsewhere is not missed.
 #' @param tol,maxiter Convergence tolerance on the fitted discharges, and
 #'   the maximum number of rounds.
 #' @return The fit, with the scheme and its estimates in `variance`.
@@ -142,27 +122,41 @@ fit_with_scatter <- function(
   variance,
   settings,
   warm = function(fit) list(),
-  tol = 1e-6,
-  maxiter = 50
+  tol = variance$tol,
+  maxiter = variance$maxiter
 ) {
+  # var_const() has no settings for the rounds
+  if (is.null(tol)) tol <- 1e-6
+  if (is.null(maxiter)) maxiter <- 50
   qh <- drop_incomplete(discharge, stage)
   shape <- scatter_shape(variance)
   known <- if (variance$type == "sum") variance$values else 0
-  fit_given <- function(v, settings) {
+  fit_given <- function(v, settings, variance = var_fixed(v)) {
     do.call(
       fitter,
       c(
         list(discharge = qh$discharge, stage = qh$stage),
-        utils::modifyList(settings, list(variance = var_spec(var = v)))
+        utils::modifyList(settings, list(variance = variance))
       )
     )
   }
-  # the first round has no scatter yet: the known variances alone, or an
-  # unweighted fit
-  v <- rep_len(if (variance$type == "sum") known else 1, nrow(qh))
-  fit <- fit_given(v, settings)
+  # the first round has no scatter yet: the known variances alone or, where
+  # a gauging has none, the fit that knows of none. For proportional
+  # scatter that is the proportional fit: an unweighted one can put the
+  # curve at no flow under a gauging, whose variance is then nothing.
+  fit <- if (all(known > 0)) {
+    fit_given(rep_len(known, nrow(qh)), settings)
+  } else if (shape == "prop") {
+    fit_given(settings = settings, variance = "prop")
+  } else {
+    fit_given(rep_len(1, nrow(qh)), settings)
+  }
   mu <- stats::fitted(fit)
+  change_from_mu <- function(fit) {
+    max((abs(stats::fitted(fit) - mu) / abs(mu))[mu > 0])
+  }
   converged <- FALSE
+  warm_rounds <- TRUE
   for (i in seq_len(maxiter)) {
     g <- estimate_scatter(
       qh$discharge - mu,
@@ -174,14 +168,29 @@ fit_with_scatter <- function(
     # positive where the curve gives no flow and the scatter there is
     # estimated as nothing
     v <- pmax(known + scatter_at(g, mu)^2, 1e-12 * max(mu)^2)
+    from <- if (warm_rounds) warm(fit) else list()
     # a warm start that fails falls back on the settings as given
     fit <- tryCatch(
-      fit_given(v, utils::modifyList(settings, warm(fit))),
-      error = function(e) fit_given(v, settings)
+      fit_given(v, utils::modifyList(settings, from)),
+      error = function(e) {
+        from <<- list()
+        fit_given(v, settings)
+      }
     )
-    mu_new <- stats::fitted(fit)
-    change <- max((abs(mu_new - mu) / abs(mu))[mu > 0])
-    mu <- mu_new
+    change <- change_from_mu(fit)
+    if (change < tol && length(from) > 0) {
+      # Settled from a warm start: the fit kept is the one the settings as
+      # given lead to, under the same variances. Where that is another fit,
+      # the warm starts held the rounds at a poorer one, and the rounds go
+      # on without them. If it fails, the warm fit stands.
+      full <- tryCatch(fit_given(v, settings), error = function(e) NULL)
+      if (!is.null(full)) {
+        fit <- full
+        change <- change_from_mu(fit)
+      }
+      warm_rounds <- FALSE
+    }
+    mu <- stats::fitted(fit)
     if (change < tol) {
       converged <- TRUE
       break
@@ -193,7 +202,10 @@ fit_with_scatter <- function(
         paste(
           "The scatter did not settle in %d rounds (the fitted discharges",
           "still changed by up to %.2g%% in the last); the fit may not be",
-          "reliable."
+          "reliable. `maxiter` in `var_linear()` or `var_prop()` allows",
+          "more rounds. Rounds that never settle say the gaugings cannot",
+          "tell the parts of the scatter apart: `var_prop()` alone asks",
+          "less of them."
         ),
         maxiter,
         100 * change
@@ -210,6 +222,9 @@ fit_with_scatter <- function(
   fit$settings <- utils::modifyList(settings, list(variance = variance))
   variance$scatter_sd <- g
   fit$variance <- variance
+  if (variance$type == "sum") {
+    fit$gaugings$measurement_sd <- sqrt(known)
+  }
   # the call of the fitting function, not of the last round's fit
   fit$call <- sys.call(-1)
   fit
@@ -221,8 +236,8 @@ fit_with_scatter <- function(
 #' The `method = "delta"` limits of fits made by `fit_with_scatter()`. The
 #' curve's standard error is that of the weighted fit behind it, with the
 #' variances as finally estimated and taken as known. A new gauging adds
-#' the estimated scatter, but no measurement error of its own, which is not
-#' known for a gauging yet to be made.
+#' the estimated scatter. Its own measurement error, `new_measurement_sd`,
+#' is added afterwards, by `predict_rows()`.
 #'
 #' @param object A fit made by `fit_with_scatter()`.
 #' @param new_stage,conflev,predlev,pred_sd As in `predict()`.
@@ -231,7 +246,7 @@ fit_with_scatter <- function(
 scatter_limits <- function(object, new_stage, conflev, predlev, pred_sd) {
   # the weighted fit behind this one: the same model, with variances given
   inner <- object
-  inner$settings$variance <- var_spec(var = 1 / object$weights_used)
+  inner$settings$variance <- var_fixed(1 / object$weights_used)
   inner$variance <- inner$settings$variance
   level <- 0.95
   out <- stats::predict(inner, new_stage = new_stage, conflev = level)

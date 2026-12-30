@@ -5,7 +5,12 @@
 \alias{method_delta}
 \title{How confidence and prediction limits are computed}
 \usage{
-method_boot(B = 1000, max_tries_factor = 3, type = c("cases", "parametric"))
+method_boot(
+  B = 1000,
+  max_tries_factor = 3,
+  type = c("cases", "parametric"),
+  progress = rlang::is_interactive()
+)
 
 method_delta()
 }
@@ -18,6 +23,11 @@ so that the bootstrap ends even if many resamples fail to fit.}
 \item{type}{What is resampled: \code{"cases"} (the default), the gaugings;
 or \code{"parametric"}, discharges drawn from the fitted model. See "What
 is resampled".}
+
+\item{progress}{Whether to show a progress bar while the resamples
+are fitted, which can take minutes for a two-segment curve. The
+default shows one in an interactive session, and none in a script or
+a report.}
 }
 \value{
 An object of class \code{rc_method}, for the \code{method} argument of

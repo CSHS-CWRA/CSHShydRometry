@@ -10,8 +10,10 @@
   what = c("curve", "difference", "scaled", "percent"),
   conflev = NULL,
   predlev = NULL,
+  new_data = NULL,
   new_stage = NULL,
   new_discharge = NULL,
+  new_measurement_sd = 0,
   colour_by = NULL,
   hint = TRUE
 )
@@ -31,8 +33,18 @@ prediction limits to draw, such as \code{0.95}, or \code{NULL} (the default) for
 none; see \code{\link[=predict]{predict()}}. Confidence limits are dashed and prediction
 limits dotted, and a legend says which is which.}
 
-\item{new_stage, new_discharge}{The stage and discharge of gaugings the
-curve was not fitted to, to draw as well.}
+\item{new_data}{Optional data frame in which \code{new_stage},
+\code{new_discharge} and \code{new_measurement_sd} are evaluated.}
+
+\item{new_stage, new_discharge}{<\code{\link[rlang:args_data_masking]{data-masking}}> The stage and discharge
+of gaugings the curve was not fitted to, to draw as well: vectors, or
+expressions evaluated in \code{new_data}, such as column names.}
+
+\item{new_measurement_sd}{<\code{\link[rlang:args_data_masking]{data-masking}}>
+The standard deviation of the measurement error of each new
+gauging's discharge: one value for every new gauging, or one for
+each. The default, 0, adds none. It is used by the scaled residuals
+of the new gaugings only.}
 
 \item{colour_by}{\code{"month"} or \code{"half-month"} to colour the gaugings by
 the time of year, or \code{NULL} (the default) for none; see "Dates".}
@@ -70,7 +82,20 @@ filled triangles, to check them against the curve: see "New gaugings" in
 gaugings reach. In a residual plot they are residuals of the same type
 as the fitted gaugings, with scaled residuals divided by the scatter of
 a gauging at that stage, so that they compare with the limits drawn.
+That scatter includes each new gauging's \code{new_measurement_sd}.
 }
+\section{Measurement uncertainty}{
+
+The limits drawn never include measurement uncertainty: it belongs to
+a gauging, not to a stage, so there is no band to draw for it. Where
+the fit was given the \code{measurement_sd} of its gaugings, the prediction
+limits are therefore for the true discharge, and a gauging can lie
+outside them by its own measurement error; a note says so. For limits
+that allow for a gauging's uncertainty, use
+\link[=predict.rating_curve]{predict()} with \code{new_measurement_sd}, and to
+check gaugings against them, \code{\link[=residuals]{residuals()}} with \code{type = "percentile"}.
+}
+
 \section{Hints}{
 
 A residual plot carries a line or two of small text along the bottom,
@@ -81,7 +106,7 @@ scheme. Turn it off with \code{hint = FALSE}.\tabular{lll}{
    \code{"scaled"} \tab any \tab A band of even width about zero supports your variance model. \cr
    \code{"difference"} \tab constant \tab A megaphone shape suggests a non-constant variance model. \cr
    \code{"difference"} \tab proportional, power or linear, or a fit on the log scale \tab A megaphone shape is expected under your variance model. \cr
-   \code{"difference"} \tab specified variances, alone or in a sum \tab The spread follows the variances you gave; check the scaled plot. \cr
+   \code{"difference"} \tab any, where the fit was given \code{measurement_sd} \tab The spread follows the uncertainties you gave; check the scaled plot. \cr
    \code{"percent"} \tab proportional, or a fit on the log scale \tab A band of even width about zero is expected under your variance model. \cr
    \code{"percent"} \tab any other \tab A band of even width about zero suggests a proportional variance model. \cr
 }
@@ -135,8 +160,9 @@ plot(
   fit_early,
   what = "percent",
   predlev = 0.95,
-  new_stage = late$stage,
-  new_discharge = late$discharge
+  new_data = late,
+  new_stage = stage,
+  new_discharge = discharge
 )
 
 # Recommended where the gaugings have dates: give them to the fit

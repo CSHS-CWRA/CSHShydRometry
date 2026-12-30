@@ -1,6 +1,22 @@
 # Fitting the two-segment power-law rating curve.
 
-#' Fit two-segment power-law rating curve using nls on untransformed data
+#' Fit a two-segment power-law rating curve
+#'
+#' Fits two power laws that join at a breakpoint stage, for a river whose
+#' hydraulic control changes as it rises: a riffle that drowns out, or a
+#' channel that spills onto a floodplain. The breakpoint is estimated
+#' with the two power laws, by nonlinear least squares on the original
+#' scale of discharge, unless it is given.
+#'
+#' A two-segment curve has six parameters where [rc_powerlaw()] has
+#' three, so it asks much more of the gaugings: plenty of them on each
+#' side of the breakpoint, and a change of control that shows in them.
+#' Fit a single power law first, and move to two segments only if its
+#' residuals bend at some stage, as [plot()][plot.rating_curve] with
+#' `what = "percent"` shows. Read the printed fit before using it: an
+#' exponent far from the 1.5 to 2.7 that weirs and channels give, or
+#' standard errors as large as the estimates, says the gaugings do not
+#' support two segments.
 #'
 #' @param discharge <[`data-masking`][rlang::args_data_masking]> Discharge: a
 #'   vector, or an expression evaluated in `data`, such as a column name.
@@ -13,10 +29,16 @@
 #'   is kept with the gaugings, so that [plot_time()] can show residuals
 #'   over time and [plot()][plot.rating_curve] can colour the gaugings by
 #'   month.
-#' @param na_action What to do with a gauging whose stage or discharge is
-#'   missing, or whose variance is, under [var_spec()]: `"error"` (the
-#'   default) stops, and says how many there are; `"drop"` fits without
-#'   them, and says so in a message.
+#' @param na_action What to do with a gauging whose stage, discharge or
+#'   `measurement_sd` is missing: `"error"` (the default) stops, and says
+#'   how many there are; `"drop"` fits without them, and says so in a
+#'   message.
+#' @param measurement_sd <[`data-masking`][rlang::args_data_masking]> The
+#'   standard deviation of the measurement error of each gauging's
+#'   discharge, in the units of discharge: one value for every gauging or
+#'   one for each. It may be an expression evaluated in `data`, such as a
+#'   column name. With the default, 0, `variance` describes all of the
+#'   scatter. See "Measurement uncertainty" in [variance].
 #' @param ... Must be empty. Present so that every argument after it has
 #'   to be named, which keeps calls readable and guards against
 #'   positional mistakes.
@@ -28,19 +50,22 @@
 #'   stages. `"growing"`: both power laws carry flow above the breakpoint,
 #'   the lower one still rising with stage, as when flow spills onto a
 #'   floodplain while the channel goes on carrying more. See Details.
-#' @param breakpoint A stage to hold the breakpoint `k` at. `NULL`, the
-#'   default, estimates it, and then the next two arguments say where to
-#'   look. Neither can be given with `breakpoint`.
+#' @param breakpoint A stage to hold the breakpoint `k` at, known from
+#'   the site: the standard errors and limits then carry no uncertainty in
+#'   it. Holding it at the estimate of an earlier fit treats an estimate
+#'   as known, and makes the limits narrower than they should be. `NULL`,
+#'   the default, estimates it, and then the next two arguments say where
+#'   to look. Neither can be given with `breakpoint`.
 #' @param breakpoint_range The lowest and the highest stage the estimated
 #'   breakpoint may take. `NULL`, the default, keeps at least three
 #'   gaugings in each segment.
 #' @param breakpoint_start The stage to start looking for the breakpoint
 #'   from, or several, each tried in turn. `NULL`, the default, tries 10
 #'   spread evenly across the range. See Details.
-#' @param variance `r lifecycle::badge("experimental")` How the variance of
-#'   the gaugings about the curve is modelled: `var_prop()` (or `"prop"`,
-#'   the default), `var_const()` (or `"const"`), or `var_spec()` with
-#'   each gauging's uncertainty. See [variance].
+#' @param variance `r lifecycle::badge("experimental")` How the gaugings
+#'   scatter about the curve, beyond any `measurement_sd`: `var_prop()`
+#'   (or `"prop"`, the default), `var_const()` (or `"const"`) or
+#'   `var_linear()` (or `"linear"`). See [variance].
 #' @param offset The offset of the lower segment, `c1` in Details: the
 #'   stage at which the flow would stop. `NULL` (the default) estimates it;
 #'   a known value, below every gauged stage with flow, holds it fixed.
@@ -64,6 +89,12 @@
 #' stage for an instant at the breakpoint. `"growing"` is the form BaRatin
 #' uses for a control that adds to another.
 #'
+#' The fit keeps the parameters within limits: the exponents `b1` and
+#' `b2` between 0 and 4, the coefficients at or above zero, the lower
+#' offset `c1` below the lowest gauging with flow, and the breakpoint
+#' with at least three gaugings on each side. An exponent that ends on a
+#' limit was not settled by the gaugings; printing the fit says so.
+#'
 #' Fitting proceeds in three steps, the last two repeated for each starting
 #' breakpoint:
 #' \enumerate{
@@ -85,13 +116,15 @@
 #' breakpoints `nls()` fails outright, and from others it settles on a
 #' local optimum. Trying several starts guards against both. Of the fits that
 #' succeed, the one kept has the smallest loss, the quantity the fit
-#' minimises. Under [var_const()] and [var_spec()], that is the weighted
-#' residual sum of squares. Under [var_prop()] it is not what you might
+#' minimises. Under [var_const()], and wherever `measurement_sd` is
+#' given, that is the weighted residual sum of squares. Under [var_prop()] it is not what you might
 #' expect: the reweighting does not minimise the sum of squared relative
 #' residuals, but settles where the Gamma quasi-likelihood is maximised, so
 #' the loss is `sum(discharge / fitted + log(fitted))`. See Wedderburn (1974)
 #' for quasi-likelihood. Under [var_prop()], fits whose reweighting converged
 #' are preferred. What each start led to is recorded in `breakpoint_search`.
+#' With `measurement_sd` or [var_linear()], the search recorded is the one
+#' made with the variances as finally estimated.
 #'
 #' Each start costs a full fit, and the bootstrap (`predict(method = "boot")`)
 #' repeats the same search for every resample. That is deliberate: a resample's best fit is
@@ -104,8 +137,9 @@
 #' @section Gaugings of no flow:
 #' A gauging with a discharge of zero is used as [rc_powerlaw()] uses it;
 #' see "Gaugings of no flow" there. Under [var_prop()] it is exact, and
-#' keeps the lower segment's offset, `c1`, at or above its stage. Under
-#' the other variance schemes it is a gauging like any other.
+#' keeps the lower segment's offset, `c1`, at or above its stage, where
+#' it is then held without uncertainty, as [rc_powerlaw()] explains.
+#' Under the other variance schemes it is a gauging like any other.
 #'
 #' @return An object of class `c("rc_powerlaw2", "rating_curve")`; see
 #'   [rating_curve] for its contents. `curve_parameters` holds the
@@ -117,7 +151,9 @@
 #'   model names (`a1`, `b1`, `c1`, ...), and printing the fit shows them
 #'   with their standard errors. That one has none, and nor has the
 #'   breakpoint `k`: the curve has a corner there, and the approximation
-#'   behind the standard errors does not hold for it. `breakpoint_search` is a tibble with
+#'   behind the standard errors does not hold for it. A given `offset` or
+#'   `breakpoint` has none either, being known. `breakpoint_search` is a
+#'   tibble with
 #'   a row per starting breakpoint tried, `start`: the estimated breakpoint
 #'   `k` it led to and the `loss` of that fit (see Details), both `NA`
 #'   where the fit failed.
@@ -158,12 +194,12 @@
 #'   )
 #'   c(replace = repl$curve_parameters[["k"]], add = add$curve_parameters[["k"]])
 #'
-#'   # the reported uncertainty of each gauging
+#'   # the reported uncertainty of each gauging, and scatter beyond it
 #'   rc_powerlaw2(
 #'     discharge,
 #'     stage,
 #'     data = sauze,
-#'     variance = var_spec(sd = sauze$uncertainty_sd),
+#'     measurement_sd = uncertainty_sd,
 #'     breakpoint_start = 1
 #'   )
 #'
@@ -178,6 +214,7 @@ rc_powerlaw2 <- function(
   data = NULL,
   date = NULL,
   na_action = c("error", "drop"),
+  measurement_sd = 0,
   combine = c("replace", "add", "growing"),
   breakpoint = NULL,
   breakpoint_range = NULL,
@@ -188,12 +225,14 @@ rc_powerlaw2 <- function(
 ) {
   # -- 1. Inputs: tidy evaluation, checks, missing values ----
   # discharge and stage may use columns of `data`, or be vectors
+  check_data_not_first(rlang::enquo(discharge), "rc_powerlaw2")
   rlang::check_dots_empty()
   checkmate::assert_data_frame(data, null.ok = TRUE)
   rlang::check_required(discharge)
   rlang::check_required(stage)
   discharge <- rlang::eval_tidy(rlang::enquo(discharge), data)
   stage <- rlang::eval_tidy(rlang::enquo(stage), data)
+  measurement_sd <- rlang::eval_tidy(rlang::enquo(measurement_sd), data)
   date <- rlang::eval_tidy(rlang::enquo(date), data)
   if (!is.null(date)) {
     return(fit_keeping_dates(rc_powerlaw2, as.list(environment())))
@@ -228,14 +267,16 @@ rc_powerlaw2 <- function(
   }
   checkmate::assert_number(offset, null.ok = TRUE, finite = TRUE)
   checkmate::assert_list(nls_control, names = "named")
-  # the weighting scheme; specified weights are kept aligned with the
+  # the variance scheme, with the measurement uncertainties of the
   # gaugings that remain
   na_action <- rlang::arg_match(na_action)
-  keep <- usable_gaugings(discharge, stage, variance, na_action)
+  measurement_sd <- check_measurement_sd(measurement_sd, length(discharge))
+  keep <- usable_gaugings(discharge, stage, measurement_sd, na_action)
   weighting <- resolve_variance(
     variance,
     keep = keep,
-    fitter = "rc_powerlaw2"
+    fitter = "rc_powerlaw2",
+    measurement_sd = measurement_sd
   )
   discharge <- discharge[keep]
   stage <- stage[keep]
@@ -253,9 +294,11 @@ rc_powerlaw2 <- function(
     nls_control = nls_control
   )
   if (has_scatter(weighting)) {
-    # Later rounds start from the breakpoint the first round's search
-    # found, not from every starting breakpoint again: the variances
-    # change little from round to round, and the search is the costly part.
+    # Later rounds start from the breakpoint of the round before, not from
+    # every starting breakpoint again: the variances change little from
+    # round to round, and the search is the costly part. The last fit is
+    # searched for in full again (see `fit_with_scatter()`), so that
+    # `breakpoint_search` is the search under the final variances.
     warm <- function(fit) {
       if (kfixed) list() else list(breakpoint_start = fit$curve_parameters$k)
     }
@@ -290,7 +333,11 @@ rc_powerlaw2 <- function(
   hsort <- sort(stage)
   n <- length(stage)
   if (n < 7) {
-    stop("n < 7 - too few data points to fit two-segment curve")
+    stop(
+      "A two-segment curve needs at least 7 gaugings: there ",
+      if (n == 1) "is " else "are ", n, ".",
+      call. = FALSE
+    )
   }
   # -- 2. Breakpoint: search range and starting values ----
   # The search range (klwr, kupr) comes from breakpoint_range, or by
@@ -299,9 +346,8 @@ rc_powerlaw2 <- function(
   # the search range.
   kstart <- if (kfixed) breakpoint else breakpoint_start
   if (kfixed) {
-    # hold k at the value given (lower == upper bound)
-    klwr <- breakpoint
-    kupr <- breakpoint
+    # a given breakpoint enters the curve as a number (see the formula)
+    klwr <- kupr <- breakpoint
   } else if (!is.null(breakpoint_range)) {
     # check the range, and any starting values, against the data
     if (
@@ -366,11 +412,13 @@ rc_powerlaw2 <- function(
     )
   }
 
-  if (!is.null(offset)) {
-    # a given offset enters the curve as a number, not a parameter
-    modform <- stats::as.formula(
-      do.call(substitute, list(modform, list(c1 = offset)))
-    )
+  # A given offset or breakpoint enters the curve as a number, not a
+  # parameter. Held by equal bounds instead, it would still count as
+  # estimated in the standard errors and the degrees of freedom.
+  given <- list(c1 = offset, k = breakpoint)
+  given <- given[!vapply(given, is.null, logical(1))]
+  if (length(given)) {
+    modform <- stats::as.formula(do.call(substitute, list(modform, given)))
   }
 
   if (wts_code == "const") {
@@ -480,8 +528,8 @@ rc_powerlaw2 <- function(
         k = kupr
       )
     }
-    if (!is.null(offset)) {
-      start_list$c1 <- lwr_list$c1 <- upr_list$c1 <- NULL
+    for (name in names(given)) {
+      start_list[[name]] <- lwr_list[[name]] <- upr_list[[name]] <- NULL
     }
     # -- 6. Fit: one pass for fixed weights, IRLS for "prop" ----
     # Fit the model. Two paths: a single nls fit when the weights are known up
@@ -553,7 +601,11 @@ rc_powerlaw2 <- function(
   if (!any(ok)) {
     stop(
       "The two-segment fit failed from every starting breakpoint tried. ",
-      "The first error was: ", conditionMessage(fits[[1]]),
+      "The gaugings may not show two segments: plot them, and consider ",
+      "`rc_powerlaw()`. Otherwise give the fit less to estimate, with ",
+      "`breakpoint` or `offset`, or tell it where to look, with ",
+      "`breakpoint_start` or `breakpoint_range`. The first error was: ",
+      conditionMessage(fits[[1]]),
       call. = FALSE
     )
   }
@@ -562,7 +614,7 @@ rc_powerlaw2 <- function(
   for (i in which(ok)) {
     mu <- as.numeric(stats::fitted(fits[[i]]$model))
     loss[i] <- fit_loss(discharge, mu, wts, wts_code)
-    k_hat[i] <- stats::coef(fits[[i]]$model)[["k"]]
+    k_hat[i] <- if (kfixed) breakpoint else stats::coef(fits[[i]]$model)[["k"]]
   }
   breakpoint_search <- tibble::tibble(start = kstart, k = k_hat, loss = loss)
   # prefer fits whose reweighting converged, then the smallest loss
@@ -587,9 +639,7 @@ rc_powerlaw2 <- function(
   qh <- tibble::as_tibble(qh)
   mod_sum <- summary(mod_nls)
   th <- stats::coef(mod_nls)
-  if (!is.null(offset)) {
-    th[["c1"]] <- offset
-  }
+  th[names(given)] <- unlist(given)
   pars <- if (combine == "replace") {
     list(
       # a2 is not estimated: it is what makes the segments meet at k

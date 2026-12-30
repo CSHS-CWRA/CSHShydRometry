@@ -11,6 +11,7 @@ rc_powerlaw(
   data = NULL,
   date = NULL,
   na_action = c("error", "drop"),
+  measurement_sd = 0,
   variance = var_prop(),
   offset = NULL,
   nls_control = stats::nls.control(maxiter = 1000, tol = 1e-06)
@@ -35,15 +36,24 @@ is kept with the gaugings, so that \code{\link[=plot_time]{plot_time()}} can sho
 over time and \link[=plot.rating_curve]{plot()} can colour the gaugings by
 month.}
 
-\item{na_action}{What to do with a gauging whose stage or discharge is
-missing, or whose variance is, under \code{\link[=var_spec]{var_spec()}}: \code{"error"} (the
-default) stops, and says how many there are; \code{"drop"} fits without
-them, and says so in a message.}
+\item{na_action}{What to do with a gauging whose stage, discharge or
+\code{measurement_sd} is missing: \code{"error"} (the default) stops, and says
+how many there are; \code{"drop"} fits without them, and says so in a
+message.}
 
-\item{variance}{\ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#experimental}{\figure{lifecycle-experimental.svg}{options: alt='[Experimental]'}}}{\strong{[Experimental]}} How the variance of
-the gaugings about the curve is modelled: \code{var_prop()} (or \code{"prop"},
-the default), \code{var_const()} (or \code{"const"}), \code{var_power()} (or \code{"power"}), or \code{var_spec()} with
-each gauging's uncertainty. See \link{variance}.}
+\item{measurement_sd}{<\code{\link[rlang:args_data_masking]{data-masking}}> The
+standard deviation of the measurement error of each gauging's
+discharge, in the units of discharge: one value for every gauging or
+one for each. It may be an expression evaluated in \code{data}, such as a
+column name. With the default, 0, \code{variance} describes all of the
+scatter. See "Measurement uncertainty" in \link{variance}.}
+
+\item{variance}{\ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#experimental}{\figure{lifecycle-experimental.svg}{options: alt='[Experimental]'}}}{\strong{[Experimental]}} How the gaugings
+scatter about the curve, beyond any \code{measurement_sd}: \code{var_prop()}
+(or \code{"prop"}, the default), \code{var_const()} (or \code{"const"}),
+\code{var_linear()} (or \code{"linear"}) or \code{var_power()} (or \code{"power"}).
+\code{var_power()} with \code{measurement_sd} is an error, for now: a limit of
+\code{\link[nlme:gnls]{nlme::gnls()}}, which fits it. See \link{variance}.}
 
 \item{offset}{The offset, \eqn{c} in the formula: \code{NULL} (the default) to
 estimate it, or a known value, below every gauged stage with flow,
@@ -58,6 +68,14 @@ An \code{rc_powerlaw} object; see \link{rating_curve} for its contents.
 Fits the power law \eqn{Q = a (h - c)^b} by nonlinear least squares on the
 original scale of discharge, with the scatter of the gaugings modelled as
 set by \code{variance}. The curve estimates the mean discharge at each stage.
+}
+\details{
+The fit needs somewhere to start. It starts with the offset a little
+below the lowest gauging, and if it fails from there, tries once more
+from the offset that suits the gaugings best on the log-log scale. If
+that fails too, the error says what the gaugings show: most often that
+they are too few, or cover too narrow a range of stage, to say where
+the flow would stop. Giving \code{offset} is the cure where it is known.
 }
 \section{The offset}{
 
@@ -79,12 +97,17 @@ scatter is proportional to the flow, so at no flow there is none: the
 gauging is exact. The curve must give no flow at its stage, which
 puts the offset at or above it. If the gaugings with flow put the
 offset lower, it is held at that stage, and has no standard error, as
-when \code{offset} is given. A gauging with flow at or below a stage with
-none is then an error: one curve cannot hold both.
-\item Under \code{\link[=var_const]{var_const()}}, \code{\link[=var_linear]{var_linear()}}, \code{\link[=var_spec]{var_spec()}} and sums of
-schemes, there is scatter at no flow too, so the gauging is one like
-any other. It draws the curve towards no flow at its stage, without
-holding it there, and a gauging with flow below it is no error.
+when \code{offset} is given. The limits from \code{\link[=predict]{predict()}} then carry no
+uncertainty in the offset either. That is too sure: the gauging says
+the flow stops at or above its stage, not exactly there, so the
+limits at low stages are narrower than they should be. A gauging with
+flow at or below a stage with none is then an error: one curve cannot
+hold both.
+\item Under \code{\link[=var_const]{var_const()}} and \code{\link[=var_linear]{var_linear()}}, and wherever
+\code{measurement_sd} is given, there is scatter at no flow too, so the
+gauging is one like any other. It draws the curve towards no flow at
+its stage, without holding it there, and a gauging with flow below it
+is no error.
 }
 
 Either way the gauging is kept in the fit's \code{gaugings}, and drawn by
@@ -103,6 +126,16 @@ predict(fit_const, new_stage = c(1, 3, 6), conflev = 0.95)
 
 # the offset known, say from a survey of the control
 rc_powerlaw(discharge, stage, data = thompson, offset = -1.3)
+
+# the gaugings' reported uncertainties, where they have one: as
+# standard deviations, they are half the percentage of the discharge
+reported <- thompson[!is.na(thompson$uncertainty_pct), ]
+rc_powerlaw(
+  discharge,
+  stage,
+  data = reported,
+  measurement_sd = uncertainty_pct / 100 * discharge / 2
+)
 }
 \seealso{
 \link[=predict.rating_curve]{predict()} for discharge at given stages,

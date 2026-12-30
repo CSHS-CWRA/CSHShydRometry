@@ -56,7 +56,8 @@ test_that("a two-segment Bayesian fit has the parts of any fit", {
       Q,
       H,
       data = d,
-      variance = var_spec(sd = d$uQ) + var_linear(),
+      measurement_sd = uQ,
+      variance = var_linear(),
       control_lower = sauze_lower,
       control_upper = sauze_upper
     )
@@ -88,19 +89,38 @@ test_that("a two-segment Bayesian fit has the parts of any fit", {
     c(g1 = best$intercept, g2 = best$scale)
   )
   # in the region of the least-squares fit
-  ls <- rc_powerlaw2(Q, H, data = d, variance = var_spec(sd = d$uQ) + var_linear())
+  expect_equal(fit$gaugings$measurement_sd, d$uQ)
+  ls <- rc_powerlaw2(
+    Q,
+    H,
+    data = d,
+    measurement_sd = uQ,
+    variance = var_linear()
+  )
   at <- c(0, 1, 3, 5)
   expect_equal(predict(fit, new_stage = at)$fit, predict(ls, new_stage = at)$fit, tolerance = 0.1)
 
-  p <- predict(fit, new_stage = c(at, NA), conflev = 0.95, predlev = 0.95, pred_sd = TRUE)
+  p <- predict(fit, new_stage = c(at, NA), conflev = 0.95, predlev = 0.95, include_pred_sd = TRUE)
   expect_named(p, c("stage", "fit", "ci_lwr", "ci_upr", "pi_lwr", "pi_upr", "pred_sd", "extrapolated"))
   expect_true(all(is.na(p[5, -1])))
   ok <- p[1:4, ]
   expect_true(all(ok$pi_lwr < ok$ci_lwr & ok$ci_lwr < ok$ci_upr & ok$ci_upr < ok$pi_upr))
   expect_true(all(ok$pred_sd > 0))
+  # a new gauging's own uncertainty adds to the limits for it
+  gauging <- predict(
+    fit,
+    new_stage = at,
+    conflev = 0.95,
+    predlev = 0.95,
+    include_pred_sd = TRUE,
+    new_measurement_sd = 20
+  )
+  expect_equal(gauging$pred_sd, sqrt(ok$pred_sd^2 + 20^2))
+  expect_true(all(gauging$pi_lwr < ok$pi_lwr & ok$pi_upr < gauging$pi_upr))
+  expect_equal(gauging[2:4], ok[2:4])
   expect_equal(fitted(fit), predict(fit, new_stage = d$H)$fit)
   expect_equal(length(residuals(fit, type = "percentile")), nrow(d))
-  expect_error(predict(fit, method = "boot"), class = "rlib_error_dots_nonempty")
+  expect_error(predict(fit, method = "boot"), "no `method` to choose")
   grDevices::pdf(NULL)
   on.exit(grDevices::dev.off())
   expect_no_error(plot(fit, conflev = 0.95, predlev = 0.95))
@@ -144,7 +164,7 @@ test_that("default priors are announced, and give a fit like least squares", {
 test_that("the growing form fits, with the upper offset at the breakpoint", {
   skip_if_not(bam_available())
   d <- RBaM::SauzeGaugings
-  fit <- rc_powerlaw2_bayes(
+  fit <- suppressWarnings(rc_powerlaw2_bayes(
     Q,
     H,
     data = d,
@@ -154,8 +174,7 @@ test_that("the growing form fits, with the upper offset at the breakpoint", {
     control_lower = sauze_lower,
     control_upper = sauze_upper,
     n_draws = 25
-  ) |>
-    suppressWarnings()
+  ))
   expect_equal(fit$draws$c2, fit$draws$k)
   expect_equal(fit$settings$combine, "growing")
   expect_s3_class(fit$gaugings$date, "Date")
@@ -170,14 +189,7 @@ test_that("what BaM cannot fit is refused, and its failures are reported", {
     "var_power"
   )
   expect_error(
-    rc_powerlaw_bayes(
-      Q,
-      H,
-      data = d,
-      variance = var_spec(var = 1:8),
-      control = generic
-    ),
-    "alone"
+    rc_powerlaw_bayes(Q, H, data = d, measurement_sd = -1, control = generic)
   )
   # a fit says what is known of its control, or that nothing is
   expect_error(rc_powerlaw_bayes(Q, H, data = d), "Give `control`")
@@ -210,15 +222,14 @@ test_that("what BaM cannot fit is refused, and its failures are reported", {
 
 test_that("a parameter given as a number is held at it", {
   skip_if_not(bam_available())
-  fit <- suppressMessages(rc_powerlaw_bayes(
+  fit <- suppressWarnings(suppressMessages(rc_powerlaw_bayes(
     discharge,
     stage,
     data = thompson,
     variance = "prop",
     control = control_generic(exponent = 1.5),
     n_draws = 13
-  )) |>
-    suppressWarnings()
+  )))
   expect_true(all(fit$draws$b == 1.5))
   # that many from each of the four runs
   expect_equal(nrow(fit$draws), 52)
@@ -352,7 +363,7 @@ test_that("plot_trace() is for Bayesian fits", {
 test_that("the number of draws can be set, and set.seed() governs the fit", {
   skip_if_not(bam_available())
   fit <- function(...) {
-    suppressMessages(
+    suppressWarnings(suppressMessages(
       rc_powerlaw_bayes(
         discharge,
         stage,
@@ -360,8 +371,7 @@ test_that("the number of draws can be set, and set.seed() governs the fit", {
         control = control_generic(),
         ...
       )$draws
-    ) |>
-      suppressWarnings()
+    ))
   }
   set.seed(3)
   one <- fit(n_draws = 30)
@@ -390,15 +400,14 @@ test_that("the runs go side by side or one after another, alike", {
   skip_if_not(bam_available())
   small <- function(...) {
     set.seed(4)
-    suppressMessages(rc_powerlaw_bayes(
+    suppressWarnings(suppressMessages(rc_powerlaw_bayes(
       discharge,
       stage,
       data = thompson,
       control = control_generic(exponent = 1.5),
       n_draws = 10,
       ...
-    )) |>
-      suppressWarnings()
+    )))
   }
   fit <- small(progress = FALSE)
   # as where the processx package is not installed

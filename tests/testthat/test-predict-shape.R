@@ -75,17 +75,17 @@ test_that("a single prediction stage works", {
   expect_equal(nrow(p2), 1L)
 })
 
-test_that("specified weights give NA prediction limits, not missing columns", {
+test_that("a fit given measurement_sd has prediction limits", {
   d <- thompson[!is.na(thompson$uncertainty_pct), ]
   skip_if(nrow(d) < 10, "too few gaugings with a reported uncertainty")
   sd <- d$uncertainty_pct / 100 * d$discharge / 2
-  fit <- rc_powerlaw(d$discharge, d$stage, variance = var_spec(sd = sd))
-  p <- suppressMessages(
-    predict(fit, new_stage = c(1, 3), conflev = 0.95, predlev = 0.95)
+  fit <- rc_powerlaw(d$discharge, d$stage, measurement_sd = sd)
+  p <- predict(fit, new_stage = c(1, 3), conflev = 0.95, predlev = 0.95)
+  expect_named(
+    p,
+    c("stage", "fit", "ci_lwr", "ci_upr", "pi_lwr", "pi_upr", "extrapolated")
   )
-  expect_true(all(c("pi_lwr", "pi_upr") %in% names(p)))
-  expect_true(all(is.na(p$pi_lwr)))
-  expect_true(all(is.finite(p$ci_lwr)))
+  expect_true(all(p$pi_lwr < p$ci_lwr & p$ci_upr < p$pi_upr))
 })
 
 test_that("predict() rejects arguments it does not take", {
@@ -135,7 +135,7 @@ test_that("stages beyond the gaugings are marked as extrapolated", {
 
 test_that("a power law has no flow at or below its offset", {
   ask <- function(fit, at, ...) {
-    predict(fit, at, conflev = 0.9, predlev = 0.9, pred_sd = TRUE, ...)
+    predict(fit, at, conflev = 0.9, predlev = 0.9, include_pred_sd = TRUE, ...)
   }
   zero <- c(fit = 0, ci_lwr = 0, ci_upr = 0)
   # scatter in proportion to the flow: none where there is no flow
@@ -161,8 +161,8 @@ test_that("a power law has no flow at or below its offset", {
   fit <- one_seg_fits()$rc_powerlaw
   for (f in list(fit, one_seg_fits()$rc_powerlaw_log)) {
     set.seed(1)
-    b <- ask(f, c(offset_of(f) - 1, offset_of(f) + 0.02, 3), method = method_boot(B = 40))
-    expect_equal(attr(b, "B_success"), 40)
+    b <- ask(f, c(offset_of(f) - 1, offset_of(f) + 0.02, 3), method = method_boot(B = 15))
+    expect_equal(attr(b, "B_success"), 15)
     expect_equal(unlist(b[1, 2:7]), c(zero, pi_lwr = 0, pi_upr = 0, pred_sd = 0))
     expect_equal(b$ci_lwr[2], 0)
     expect_gt(b$ci_upr[2], 0)

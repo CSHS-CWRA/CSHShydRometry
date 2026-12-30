@@ -2,18 +2,14 @@
 % Please edit documentation in R/scatter.R, R/variance.R
 \name{var_linear}
 \alias{var_linear}
-\alias{+.rc_variance}
 \alias{variance}
 \alias{var_const}
 \alias{var_prop}
 \alias{var_power}
-\alias{var_spec}
 \alias{print.rc_variance}
 \title{Variance schemes for rating-curve fits}
 \usage{
-var_linear()
-
-\method{+}{rc_variance}(e1, e2)
+var_linear(tol = 1e-06, maxiter = 50)
 
 var_const()
 
@@ -21,36 +17,26 @@ var_prop(tol = 1e-06, maxiter = 100)
 
 var_power()
 
-var_spec(..., sd, var)
-
 \method{print}{rc_variance}(x, ...)
 }
 \arguments{
-\item{e1, e2}{Variance schemes to add: \code{var_spec()} and one of
-\code{var_const()}, \code{var_prop()} or \code{var_linear()}, in either order.}
+\item{tol}{Convergence tolerance: the rounds of fitting stop once no
+fitted discharge changes by more than this fraction from one round to
+the next.}
 
-\item{tol}{Convergence tolerance: the reweighting stops once no fitted
-discharge changes by more than this fraction from one round to the next.}
-
-\item{maxiter}{Maximum number of reweighting rounds.}
-
-\item{...}{Ignored.}
-
-\item{sd, var}{The uncertainty of each gauging's discharge, as a numeric
-vector with a value for each gauging: its standard deviation as \code{sd},
-or its variance as \code{var}. Give one of them, by name. It is evaluated
-where \code{var_spec()} is called, as an ordinary argument, not looked up
-in the fit's \code{data}; write \code{sauze$uncertainty_sd}, not
-\code{uncertainty_sd}. A gauging whose value is missing cannot be used:
-see the fitting functions' \code{na_action}.}
+\item{maxiter}{The most rounds to make. A fit that has not settled by
+then gives a warning. Where \code{measurement_sd} is given, the rounds are
+those of estimating the scatter beside it.}
 
 \item{x}{An \code{"rc_variance"} object.}
+
+\item{...}{Ignored.}
 }
 \value{
 An object of class \code{"rc_variance"}.
 }
 \description{
-How the variance of the gaugings about the curve is modelled. Pass one of
+How the scatter of the gaugings about the curve is modelled. Pass one of
 these as the \code{variance} argument of \code{\link[=rc_powerlaw]{rc_powerlaw()}}, \code{\link[=rc_poly]{rc_poly()}},
 \code{\link[=rc_loess]{rc_loess()}} or \code{\link[=rc_powerlaw2]{rc_powerlaw2()}}, or of the Bayesian fits (see
 \code{\link[=rc_powerlaw_bayes]{rc_powerlaw_bayes()}} for which they take). The least-squares fits
@@ -83,13 +69,6 @@ fitting functions are not made with \code{\link[nlme:gnls]{nlme::gnls()}}. The e
 unstable with few gaugings; compare it with the fit under \code{var_prop()}.
 The limits from \code{predict()} treat the estimated power as known, so
 they leave out the uncertainty in it.
-\item \code{var_spec()}: the uncertainty of each gauging is known, typically
-as reported with it, and given directly, as a standard deviation
-(\verb{sd = }) or a variance (\verb{var = }). Alone, only the relative sizes
-matter: the fit estimates a common scale factor, the residual
-standard error, which is 1 when the gaugings scatter exactly as
-their uncertainties say. A new gauging has no uncertainty given, so
-prediction limits are returned as \code{NA}.
 \item \code{var_linear()}: the standard deviation is a constant plus a part
 proportional to the flow, \code{intercept + scale * flow}, with both
 estimated. This is the "remnant error" of BaRatin. With few gaugings the two parts are
@@ -105,37 +84,47 @@ their defaults.
 Printing a fit shows what the scheme estimated, named for the standard
 deviation it gives a gauging: \code{sd} under \code{var_const()};
 \code{scale * flow} under \code{var_prop()}; \code{intercept + scale * flow} under
-\code{var_linear()}; and \code{scale * flow^power} under \code{var_power()}. Under
-\code{var_spec()} alone, \code{scale} multiplies the standard deviations given.
+\code{var_linear()}; and \code{scale * flow^power} under \code{var_power()}.
 }
 
-\section{Adding schemes}{
+\section{Measurement uncertainty}{
 
-Where the gaugings come with uncertainties of their own, add
-\code{var_spec()} to \code{var_const()}, \code{var_prop()} or \code{var_linear()}, as in
-\code{var_spec(sd = uncertainty_sd) + var_prop()}. The variance of each gauging
-is then its own, as given, plus that of scatter the gaugings' own
-uncertainties do not account for, which is estimated: for example the
-rating shifting a little from one gauging to the next. Use this
-whenever the uncertainties of the gaugings are known. \code{var_spec()} alone
-takes the scatter to have the \emph{shape} the uncertainties give and
-estimates only its overall size; a sum takes the uncertainties at their
-word, and estimates what is left.
+The measurement error of a gauging is the difference between the
+discharge it measured and the river's discharge at the time.
+\code{measurement_sd} is its standard deviation, for each gauging, in the
+units of discharge. It is an argument of the fit, beside \code{variance},
+and can name a column of \code{data}:
 
-In a sum, the uncertainties given are absolute, not relative: \code{sd}
-must be in the units of discharge, and \code{var} in those units squared.
-Where the gaugings scatter no more
-than their uncertainties say, the extra scatter is estimated as zero.
+\if{html}{\out{<div class="sourceCode">}}\preformatted{rc_powerlaw(
+  discharge,
+  stage,
+  data = gaugings,
+  measurement_sd = uncertainty_sd
+)
+}\if{html}{\out{</div>}}
 
-Unlike \code{var_spec()} alone, a sum gives prediction limits. They are for
-the discharge a perfect gauging would find: they include the estimated
-scatter, but no measurement error, which is not known for a gauging yet
-to be made.
+The variance of each gauging is \code{measurement_sd^2} plus that of the
+variance scheme. The \code{measurement_sd} is taken as given, and the scheme
+estimates the scatter beyond it, such as the rating shifting a little
+from one gauging to the next; where the gaugings scatter no more than
+their \code{measurement_sd}, that is estimated as zero. With
+\code{measurement_sd} at 0, its default, the scheme describes all of the
+scatter.
+
+The prediction limits of \link[=predict.rating_curve]{predict()} add the
+scheme's scatter to the uncertainty of the curve. Its
+\code{new_measurement_sd} adds the measurement error of a new gauging too.
+
+\code{var_power()} with \code{measurement_sd} is an error, for now. The power is
+estimated by \code{\link[nlme:gnls]{nlme::gnls()}}, the engine behind \code{var_power()}, which
+cannot add known variances to the ones it estimates. That is a limit
+of the engine and not of the model, and it will go if the engine does.
 }
 
 \section{How estimated scatter is fitted by least squares}{
 
-Under \code{var_linear()} and sums, the weights depend on parameters of the
+Under \code{var_linear()}, and wherever \code{measurement_sd} is given, the
+weights depend on parameters of the
 scatter that are not known, so one weighted fit cannot do. The fit goes
 in rounds: fit the curve with the current variances; estimate the
 scatter from the residuals, by maximum likelihood taking the curve as
@@ -162,17 +151,14 @@ rc_powerlaw(discharge, stage, data = thompson, variance = "const")
 # the power of the flow estimated too
 rc_powerlaw(discharge, stage, data = thompson, variance = var_power())
 
-# each gauging's reported uncertainty, as a standard deviation
+# the gaugings' reported uncertainties, as standard deviations, and
+# scatter beyond them that is proportional to the flow
 d <- thompson[!is.na(thompson$uncertainty_pct), ]
-d$uncertainty_sd <- d$uncertainty_pct / 100 * d$discharge / 2
-rc_powerlaw(discharge, stage, data = d, variance = var_spec(sd = d$uncertainty_sd))
-
-# the reported uncertainties, plus scatter they do not account for
 fit <- rc_powerlaw(
   discharge,
   stage,
   data = d,
-  variance = var_spec(sd = d$uncertainty_sd) + var_prop()
+  measurement_sd = uncertainty_pct / 100 * discharge / 2
 )
 fit
 }

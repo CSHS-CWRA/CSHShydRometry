@@ -202,6 +202,8 @@ test_that("an angle that looks like radians gives a warning", {
     "degrees"
   )
   expect_warning(control_weir_vnotch(angle = 2 * pi), "degrees")
-  expect_no_warning(control_weir_vnotch(angle = 7))
+  # below 10 degrees warns, as the help says
+  expect_warning(control_weir_vnotch(angle = 7), "degrees")
+  expect_no_warning(control_weir_vnotch(angle = 10))
   expect_no_warning(control_weir_vnotch(angle = 90))
 })

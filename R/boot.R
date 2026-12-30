@@ -9,7 +9,8 @@
 #' construction.
 #'
 #' @param object A `rating_curve` fit.
-#' @param new_stage,conflev,predlev,pred_sd As in [predict.rc_powerlaw()].
+#' @param new_stage,conflev,predlev As in [predict.rc_powerlaw()].
+#' @param pred_sd Whether to add the `pred_sd` column.
 #' @param settings The bootstrap's settings, from [method_boot()].
 #' @return A tibble, with attribute `"B_success"`.
 #' @noRd
@@ -30,8 +31,6 @@ boot_limits <- function(
     finite = TRUE,
     any.missing = FALSE
   )
-  checkmate::assert_number(conflev, null.ok = TRUE, lower = 0, upper = 1)
-  checkmate::assert_number(predlev, null.ok = TRUE, lower = 0, upper = 1)
   B <- settings$B
   parametric <- settings$type == "parametric"
 
@@ -47,14 +46,13 @@ boot_limits <- function(
   qc <- qh$discharge
   hc <- qh$stage
   n <- length(hc)
-  # variances given for the gaugings, alone or in a sum, are resampled
-  # along with them
-  given <- wts_code %in% c("spec", "sum")
+  # the gaugings' measurement variances are resampled along with them
+  given <- wts_code == "sum"
   wts_full <- if (given) fit_args$variance$values
   if (given && (is.null(wts_full) || length(wts_full) != n)) {
     stop(
-      "The bootstrap needs the variances given to `var_spec()`, one for each ",
-      "gauging the fit kept.",
+      "The bootstrap needs the `measurement_sd` of each gauging the fit ",
+      "kept.",
       call. = FALSE
     )
   }
@@ -87,6 +85,10 @@ boot_limits <- function(
   nb <- 0L
   tries <- 0L
   max_tries <- B * settings$max_tries_factor
+  if (isTRUE(settings$progress)) {
+    bar <- utils::txtProgressBar(max = B, style = 3, file = stderr())
+    on.exit(close(bar), add = TRUE)
+  }
   while (nb < B && tries < max_tries) {
     tries <- tries + 1L
     args_b <- fit_args
@@ -114,13 +116,26 @@ boot_limits <- function(
     }
     nb <- nb + 1L
     boot_mat[nb, ] <- yb
+    if (isTRUE(settings$progress)) {
+      utils::setTxtProgressBar(bar, nb)
+    }
   }
   if (nb < B) {
-    warning(sprintf(
-      "Bootstrap: only %d of %d resamples converged.",
-      nb,
-      B
-    ))
+    warning(
+      sprintf(
+        paste(
+          "The bootstrap stopped after %d attempts with %d of the %d",
+          "resamples fitted, so its limits rest on those %d. Fits that",
+          "fail this often say the curve asks too much of the gaugings;",
+          "`max_tries_factor` in `method_boot()` allows more attempts."
+        ),
+        tries,
+        nb,
+        B,
+        nb
+      ),
+      call. = FALSE
+    )
     boot_mat <- boot_mat[seq_len(nb), , drop = FALSE]
   }
 
@@ -195,9 +210,8 @@ draw_discharge <- function(mu, sd, on_log, positive) {
 
 # The standard deviation of a new gauging about the curve, where the curve
 # is `fit`, on the scale the model is fitted on: the fit's variance scheme
-# and its residual standard error. NA where the fit says nothing of a new
-# gauging: specified variances, which belong to the fitted gaugings, and
-# loess, which has no prediction limits.
+# and its residual standard error. NA under variances that were given,
+# which say nothing of a new gauging.
 scatter_sd <- function(object, fit) {
   if (inherits(object, "rc_powerlaw_log")) {
     return(rep(object$rse, length(fit)))
@@ -205,15 +219,12 @@ scatter_sd <- function(object, fit) {
   if (has_scatter(object$settings$variance)) {
     return(scatter_at(object$variance$scatter_sd, fit))
   }
-  if (inherits(object, "rc_loess")) {
-    return(rep(NA_real_, length(fit)))
-  }
   power <- switch(
     object$settings$variance$type,
     const = 0,
     prop = 1,
     power = object$variance$exponent,
-    spec = NA_real_
+    NA_real_
   )
   object$rse * abs(fit)^power
 }

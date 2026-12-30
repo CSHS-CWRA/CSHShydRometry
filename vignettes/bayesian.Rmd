@@ -1,8 +1,8 @@
 ---
-title: "Bayesian rating curves"
+title: "A rating curve from data and hydraulic knowledge"
 output: rmarkdown::html_vignette
 vignette: >
-  %\VignetteIndexEntry{Bayesian rating curves}
+  %\VignetteIndexEntry{A rating curve from data and hydraulic knowledge}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
@@ -15,18 +15,33 @@ knitr::opts_chunk$set(
   fig.height = 4.2,
   out.width = "100%"
 )
+library(CSHShydRometry)
 # The fits here need BaM, a separate program; without it the code is
 # shown but not run.
-has_bam <- CSHShydRometry:::bam_available()
+has_bam <- bam_available()
 set.seed(1)
 ```
 
-A least-squares fit knows only the gaugings. A hydrometrist usually knows
-more: that low flows pass over a riffle that acts as a weir, roughly how
-wide the channel is, at about what stage the banks overtop. A Bayesian fit
-has a place for that knowledge, as *priors* on the parameters of the
-curve, which the gaugings then update. It helps most where gaugings are
-few, or the curve has to reach beyond them.
+`vignette("data-only")` makes a rating curve from gaugings alone. A
+hydrometrist usually knows more than the gaugings: what kind of control
+the station has, roughly how wide the channel is, about where the flow
+would stop. A Bayesian fit has a place for that knowledge. You state it
+as *priors*, which are ranges you believe the parameters of the curve
+lie in, and the gaugings then update them.
+
+This vignette makes the same analysis as the data-only one, for the same
+river, with that knowledge brought in:
+
+1. state what is known of the control;
+2. fit the curve;
+3. check the sampler, which is a check a Bayesian fit adds;
+4. check the fit, and change the priors if the gaugings disagree with
+   them;
+5. use the curve.
+
+It then shows where the Bayesian fit earns its keep: with three
+gaugings, where least squares cannot fit a curve at all. The last
+section lists the other things you can do.
 
 `rc_powerlaw_bayes()` and `rc_powerlaw2_bayes()` fit the power laws of
 `rc_powerlaw()` and `rc_powerlaw2()` this way. The method is BaRatin's
@@ -46,144 +61,112 @@ install.packages("RBaM")
 install_bam()
 ```
 
-Neither is needed for the least-squares fits.
+`bam_available()` says whether BaM is ready. Only fitting needs it: a
+fit keeps what BaM returned, so everything after it, including
+`predict()`, works anywhere. The least-squares fits need neither.
 
-Only fitting needs BaM. A fit keeps what BaM returned, so everything
-after it, including `predict()`, works anywhere.
+## The gaugings
 
-## Priors, given directly
-
-The curve for two segments, with $h$ the stage, is
-$Q = a_1 (h - c_1)^{b_1}$ below the breakpoint $k$, and above it either
-$a_2 (h - c_2)^{b_2}$ (`combine = "replace"`, the default) or
-$a_1 (h - c_1)^{b_1} + a_2 (h - k)^{b_2}$ (`"growing"`). A prior goes on
-each of $a_1$, $b_1$, $c_1$, $a_2$, $b_2$ and $k$.
-
-RBaM's own example for the Ardèche at Sauze describes a riffle
-controlling low flows and the channel controlling high flows, and gives
-priors for each. They are written here with `prior_uniform()`,
-`prior_lognormal()` and `prior_normal()`, one control for each segment.
-`activation` is the stage at which a control starts to act: the stage of
-zero flow for the lower one, and the breakpoint for the upper one.
+These are the Thompson River gaugings since the start of 2023, the
+stable period that `vignette("data-only")` arrives at. Stage is in
+metres and discharge in cubic metres per second.
 
 ```{r}
-riffle <- control_generic(
-  activation = prior_uniform(-1.5, 0),
-  coefficient = prior_lognormal(log(50), 1),
-  exponent = prior_normal(1.5, 0.05)
-)
-channel <- control_generic(
-  activation = prior_normal(1, 1),
-  coefficient = prior_lognormal(log(100), 1),
-  exponent = prior_normal(1.67, 0.05)
+recent <- subset(thompson, date >= as.Date("2023-01-01"))
+recent[c("date", "stage", "discharge")]
+```
+
+## What is known of the control
+
+A prior is easiest to state for something that can be measured. So you
+do not give priors for the curve's coefficient and exponent directly.
+You describe the control, with one of the `control_*()` functions, and
+it works them out: the kind of control gives the exponent, and its
+dimensions give the coefficient. `?controls` lists them: weirs,
+orifices, and channels of three shapes.
+
+`elicit()` turns a range into a prior. Give it the two values you
+believe a quantity lies between, with 90% probability, and it returns
+the distribution that says so.
+
+Suppose the Thompson at this station is taken as a wide channel,
+controlled by its own friction. A channel control asks for four things.
+
+- **Width.** The field visits record the width of the river at each
+  gauging, in `thompson_full`:
+
+  ```{r}
+  visits <- subset(
+    thompson_full,
+    datetime >= as.POSIXct("2023-01-01", tz = "UTC") &
+      !is.na(discharge)
+  )
+  range(visits$width)
+  ```
+
+  So the width is about 90 to 120 m.
+- **Slope** of the water surface, and **roughness** of the bed. Nothing
+  in the package's data gives these, and the values below are made up
+  for this example: a drop of 0.2 to 0.5 m per kilometre, and a
+  Strickler coefficient of 25 to 40 (Manning's n of 0.025 to 0.04, which
+  can be given as `manning =` instead). For your station they would come
+  from a survey, a map, or tables of roughness.
+- **Activation**: the stage at which the control starts to act, which
+  for the only control is the stage of zero flow. This too is made up
+  here: somewhere between 2 m and 0.5 m below the gauge's zero. For your
+  station it would come from a survey of the bed at the control.
+
+```{r}
+channel <- control_channel_rect(
+  activation = elicit(-2, -0.5, family = "normal"),
+  width = elicit(90, 120, family = "normal"),
+  slope = elicit(0.0002, 0.0005, family = "lognormal"),
+  strickler = elicit(25, 40, family = "normal")
 )
 channel
 ```
 
-`control_generic()` is the control of no particular kind: it takes the
-priors of a power law's three parameters as they are. The other
-`control_*()` functions work them out from a weir's or a channel's
-dimensions, as shown further on.
+The control prints the priors it worked out. The exponent's is the 5/3
+of Manning's equation for a wide rectangular channel, with little room
+either side. The coefficient's follows from the width, slope and
+roughness, and is as vague as they are. The controls work in metres and
+cubic metres per second, and angles are in degrees.
 
-## What the pieces are
-
-Two kinds of object are involved, one inside the other.
-
-**A prior** is the belief about one parameter. It is one of three things:
-
-| A prior | What it is | What it means |
-|---|---|---|
-| A distribution | An object of class `rc_prior`, from `prior_normal()`, `prior_lognormal()` or `prior_uniform()`, or what `elicit()` returns | The parameter follows it |
-| `prior_flat()` | An object of class `rc_prior_flat` | Every value is as likely as the next; `prior_flat(positive = TRUE)` for every positive value |
-| A number | A single number | The parameter is known, and held at it |
-
-These three families are the ones the sampler takes that suit the
-parameters of a rating curve. A distribution is a short list: its family
-and its parameters.
-`elicit()` is a convenience, not a type of its own: it returns a normal
-or a lognormal distribution.
-
-```{r}
-width <- elicit(8, 14, family = "normal")
-class(width)
-width$family
-width$pars
-```
-
-**A control**, from a `control_*()` function, describes one segment. It
-is a list of three priors, for what a power law has: the stage at which
-it starts to act, its coefficient and its exponent.
-
-```{r}
-weir <- control_weir_rect(activation = -0.4, width = width)
-class(weir)
-names(weir)
-weir$coefficient
-```
-
-A fitting function takes a control for each segment: `control` for
-one segment, and `control_lower` and `control_upper` for two. The scatter of
-the gaugings has priors as well. They are flat over the positive
-numbers, so nothing is assumed of how much the gaugings scatter, and the
-fit lists them with the others in `fit$priors`.
-
-## Fitting
-
-Each Sauze gauging has a standard uncertainty. The variance scheme below
-takes those as given and adds scatter to be estimated, with a standard
-deviation that is a constant plus a fraction of the flow. This is
-BaRatin's usual error model.
+## Fitting the curve
 
 ```{r, eval = has_bam}
-sauze <- sauze()
-fit <- rc_powerlaw2_bayes(
+fit_channel <- rc_powerlaw_bayes(
   discharge,
   stage,
-  data = sauze,
-  variance = var_spec(sd = sauze$uncertainty_sd) + var_linear(),
-  control_lower = riffle,
-  control_upper = channel
+  data = recent,
+  date = date,
+  control = channel
 )
-fit
+fit_channel
 ```
 
-The estimates are those of the most probable set of parameters sampled,
-and beside each is the standard deviation of its posterior. The priors
-and the sampler's checks follow; more on those below. A fit takes a few
-seconds, and shows a progress bar meanwhile. The sampler is run four
-times: side by side if the processx package is installed, and one after
-another if not, which takes about four times as long.
-
-The fit works like any other:
-
-```{r, eval = has_bam}
-predict(fit, c(0, 2, 5), conflev = 0.95, predlev = 0.95)
-plot(fit, conflev = 0.95, predlev = 0.95)
-```
-
-The confidence limits here are a *credible* interval: given the priors
-and the gaugings, the curve lies between them with 95% probability. The
-prediction limits add the estimated scatter of a gauging about the curve.
+A fit takes a few seconds, and shows a progress bar meanwhile. Read the
+printed fit as you would a least-squares one. The estimates are those of
+the most probable set of parameters sampled, and beside each is the
+standard deviation of its posterior, which is what is believed of the
+parameter after seeing the gaugings. The priors and the sampler's checks
+follow.
 
 ## Checking the sampler
 
-BaM explores the parameters by Markov chain Monte Carlo, and what it
-returns is a sample of them, kept in `fit$draws`: 250 sets of parameters
-from each of four runs, 1000 in all, unless `n_draws` asks for more, in
-the order they were sampled.
-
-```{r, eval = has_bam}
-fit$draws
-```
+BaM does not solve for the curve. It explores the parameters by Markov
+chain Monte Carlo, and returns a sample of them, kept in `fit$draws`:
+250 sets of parameters from each of four runs, unless `n_draws` asks for
+more.
 
 A sample is only as good as the sampling, and the sampling can fail: a
 sampler still finding its way when it stops describes where it happened
-to go, not the curve. So every fit runs the sampler four times, the
-`chain` above, and checks that the runs agree. The checks are kept in
-the fit:
+to go, not the curve. So every fit runs the sampler four times and
+checks that the runs agree. The checks are printed with the fit, and
+kept in it:
 
 ```{r, eval = has_bam}
-fit$diagnostics
+fit_channel$diagnostics
 ```
 
 `rhat` compares the runs, and is 1 when they agree. `ess`, the effective
@@ -199,7 +182,7 @@ Take the warning at its word. `plot_trace()` shows what the sampler did,
 with a panel for each parameter and a colour for each run:
 
 ```{r, eval = has_bam, fig.height = 6}
-plot_trace(fit)
+plot_trace(fit_channel)
 ```
 
 A sampler that settled gives a fuzzy caterpillar in every panel: each
@@ -207,85 +190,294 @@ line oscillates quickly about one constant value, and the colours lie
 over one another. A line that drifts, that stays at one value for long
 stretches, or that keeps apart from the others has not settled. The
 usual cause is priors that say too little for the curve asked of them,
-and the cure is to say what is known of the controls, as in the next
-section. Raising `n_draws` helps as well, slowly.
+and the cure is to say more of what is known. Raising `n_draws` helps as
+well, slowly.
 
-## Priors from the hydraulics
+## Checking the fit
 
-Priors are easier to state for things that can be measured than for a
-coefficient. The `control_*()` functions take what is known of a control
-and work out the priors for its segment: the kind of control gives the
-exponent, and its dimensions give the coefficient. `elicit()` turns a
-range you believe a quantity lies in, with 90% probability by default,
-into a distribution.
+A sampler that settled has found the curve the priors and the gaugings
+agree on. It has not shown that the priors were right. That is checked
+as for any fit, against the gaugings:
 
-The dimensions below are made up, to show the functions; they are not a
-survey of the Ardèche. Suppose the riffle is 8 to 14 m wide, with its
-crest between 0.6 m below and 0.2 m below the gauge's zero, and that the
-channel takes over somewhere between 0.5 and 1.5 m, is 60 to 90 m wide,
-drops 0.5 to 2 m per kilometre, and has a Strickler roughness of 20 to
-35. (Manning's n is given as `manning = ` instead.) The controls work in
-metres and cubic metres per second, and angles are in degrees.
+```{r, eval = has_bam}
+plot(fit_channel, what = "percent")
+```
+
+The departures have a pattern: the lowest gaugings and the highest lie
+above the curve, and those between lie below. The curve is not bending
+enough. The printed fit says why. The exponent is
+`r if (has_bam) sprintf("%.2f", coef(fit_channel)[["b"]]) else "1.70"`,
+which is where the prior put it, 1.67 give or take very little: the
+prior was so sure of a rectangular channel that eleven gaugings could
+not move it.
+
+No river is a rectangle. The Thompson widens from 90 to 120 m as it
+rises, and a channel that widens gains flow faster than one that does
+not, so its exponent is higher: 5/3 for a rectangle, about 13/6 for a
+parabola, 8/3 for a triangle. The prior claimed more than is known.
+
+So say less. `control_generic()` is the control of no particular kind:
+it takes the priors of the power law's three parameters as they are.
+Keep what the channel gave for the stage of zero flow and the
+coefficient, and let the exponent lie anywhere between that of a
+rectangle and that of a parabola:
+
+```{r, eval = has_bam}
+wider <- control_generic(
+  activation = channel$activation,
+  coefficient = channel$coefficient,
+  exponent = elicit(1.6, 2.2, family = "normal")
+)
+fit <- rc_powerlaw_bayes(
+  discharge,
+  stage,
+  data = recent,
+  date = date,
+  control = wider,
+  n_draws = 1000
+)
+fit
+```
+
+With the exponent freer, the three parameters can stand in for one
+another more, and the sampler needs longer to cover them: hence the
+`n_draws = 1000`, four times the default. Check it again, then the fit:
+
+```{r, eval = has_bam}
+fit$diagnostics
+plot(fit, what = "percent")
+```
+
+The pattern has gone, and the gaugings now depart from the curve by
+about 1%, where they departed by more than 2%. The exponent has moved
+to `r if (has_bam) sprintf("%.2f", coef(fit)[["b"]]) else "1.87"`. The
+other checks of `vignette("data-only")` apply as they do there:
+`plot(fit)`, `qqnorm(fit)`, and `plot_time(fit)` for a shift in the
+rating.
+
+This is the habit to keep: a prior is an assumption, and the gaugings
+can show it to be wrong. Changing a prior because the gaugings disagree
+with it is sound when, as here, the first one claimed more than you
+knew. It is not a way to get the answer you wanted.
+
+## Using the curve
+
+The fit works like any other.
+
+```{r, eval = has_bam}
+rating_table(fit)
+predict(fit, c(1, 4, 6), conflev = 0.95, predlev = 0.95)
+plot(fit, conflev = 0.95, predlev = 0.95)
+```
+
+The limits mean nearly what they mean for a least-squares fit, with one
+difference in how they are read. The confidence limits are a *credible*
+interval: given the priors and the gaugings, the curve lies between them
+with 95% probability. The prediction limits add the scatter of a
+gauging about the curve. They come from the sampler's draws, and there
+is no `method` to choose.
+
+With eleven good gaugings, the priors have little left to add. The
+least-squares fit to the same gaugings gives nearly the same curve and
+limits:
+
+```{r, eval = has_bam}
+fit_ls <- rc_powerlaw(discharge, stage, data = recent)
+at <- c(1, 4, 6, 8)
+predict(fit, at, conflev = 0.95)
+predict(fit_ls, at, conflev = 0.95)
+```
+
+That is as it should be. Priors matter where the gaugings say little.
+
+## With fewer gaugings
+
+Suppose the station were new, or its rating had just shifted, and only
+the first three gaugings of 2023 had been made.
 
 ```{r}
-riffle <- control_weir_rect(
+three <- recent[1:3, ]
+three[c("date", "stage", "discharge")]
+```
+
+A power law has three parameters, and three gaugings cannot say how well
+it fits them. Least squares stops:
+
+```{r, error = TRUE}
+rc_powerlaw(discharge, stage, data = three)
+```
+
+The Bayesian fit has the control to go on:
+
+```{r, eval = has_bam}
+fit_three <- rc_powerlaw_bayes(
+  discharge,
+  stage,
+  data = three,
+  control = wider,
+  n_draws = 500
+)
+plot(
+  fit_three,
+  conflev = 0.95,
+  new_data = recent[-(1:3), ],
+  new_stage = stage,
+  new_discharge = discharge
+)
+```
+
+The triangles are the eight gaugings made afterwards, which the fit did
+not see. The limits are wide, as they should be on three gaugings, and
+they are honest: the later gaugings lie well within them. As gaugings
+are added the limits narrow, until, as above, the priors hardly matter.
+
+The limits are only as good as the priors, all the same. Here the stage
+of zero flow, the slope and the roughness were made up, and with three
+gaugings they decide much of the curve. With your station's priors, put
+in the ranges you would defend.
+
+## Other things you can do
+
+### Two controls
+
+Where one control gives way to another as the river rises, fit two
+segments with `rc_powerlaw2_bayes()`, giving a control for each:
+`control_lower` and `control_upper`. The `activation` of the lower one
+is the stage of zero flow, and that of the upper one is the breakpoint,
+the stage at which it takes over.
+
+RBaM's example for the Ardèche at Sauze describes a riffle controlling
+low flows and the channel controlling high flows, with these priors,
+given directly:
+
+```{r}
+riffle <- control_generic(
+  activation = prior_uniform(-1.5, 0),
+  coefficient = prior_lognormal(log(50), 1),
+  exponent = prior_normal(1.5, 0.05)
+)
+main <- control_generic(
+  activation = prior_normal(1, 1),
+  coefficient = prior_lognormal(log(100), 1),
+  exponent = prior_normal(1.67, 0.05)
+)
+```
+
+Each Sauze gauging has a standard uncertainty, which goes in as
+`measurement_sd` and is taken as given. The variance scheme describes
+the scatter beyond it, to be estimated: here a standard deviation that
+is a constant plus a fraction of the flow, which is BaRatin's usual
+error model.
+
+```{r, eval = has_bam}
+sauze <- sauze()
+fit2 <- rc_powerlaw2_bayes(
+  discharge,
+  stage,
+  data = sauze,
+  measurement_sd = uncertainty_sd,
+  variance = var_linear(),
+  control_lower = riffle,
+  control_upper = main
+)
+fit2
+plot(fit2, conflev = 0.95, predlev = 0.95)
+```
+
+The prediction limits here are for the river's true discharge, as the
+note says: they leave out the uncertainty of measuring it. For the
+limits a new gauging should fall within, give `predict()` the gauging's
+own uncertainty as `new_measurement_sd`.
+
+The breakpoint's prior cannot be left out. Under a flat prior, nothing
+holds a breakpoint that the gaugings do not locate, and the sampler can
+carry it off beyond them, so `rc_powerlaw2_bayes()` stops and asks for
+one. Any prior with limits will do, such as `prior_uniform(0.5, 3)` from
+the height of the banks.
+
+The dimensions of the two controls could be given in place of the
+priors, as for the Thompson above:
+
+```{r}
+control_weir_rect(
   activation = elicit(-0.6, -0.2, family = "normal"),
   width = elicit(8, 14, family = "normal")
 )
-channel <- control_channel_rect(
-  activation = elicit(0.5, 1.5, family = "normal"),
-  width = elicit(60, 90, family = "normal"),
-  slope = elicit(0.0005, 0.002, family = "normal"),
-  strickler = elicit(20, 35, family = "normal")
-)
-channel
 ```
 
-No natural channel is a rectangle: `control_channel_rect()` stands for a
-channel much wider than it is deep. `?controls` lists the controls and
-their formulas.
+`combine` sets how the segments combine above the breakpoint, as in
+`rc_powerlaw2()`: `"replace"`, the default, or `"growing"`, where the
+upper control adds to a lower one that goes on rising.
 
-## What you do not know
+### What the pieces are
+
+Two kinds of object are involved, one inside the other.
+
+**A prior** is the belief about one parameter. It is one of three
+things:
+
+| A prior | What it is | What it means |
+|---|---|---|
+| A distribution | From `prior_normal()`, `prior_lognormal()` or `prior_uniform()`, or what `elicit()` returns | The parameter follows it |
+| `prior_flat()` | No distribution at all | Every value is as likely as the next; `prior_flat(positive = TRUE)` for every positive value |
+| A number | A single number | The parameter is known, and held at it |
+
+`elicit()` is a convenience, not a type of its own: it returns a normal
+or a lognormal distribution.
+
+```{r}
+elicit(8, 14, family = "normal")
+```
+
+**A control**, from a `control_*()` function, describes one segment. It
+is a list of three priors, for what a power law has: the stage at which
+it starts to act, its coefficient and its exponent.
+
+```{r}
+names(channel)
+```
+
+The scatter of the gaugings has priors as well. They are flat over the
+positive numbers, so nothing is assumed of how much the gaugings
+scatter, and the fit lists them with the others in `fit$priors`.
+
+### What you do not know
 
 A quantity left out is not known: its default is a flat prior. Without
-the slope, the channel's coefficient cannot be worked out, and is flat
+the slope, a channel's coefficient cannot be worked out, and is flat
 too:
 
 ```{r}
 control_channel_rect(
-  activation = elicit(0.5, 1.5, family = "normal"),
-  width = elicit(60, 90, family = "normal")
+  activation = elicit(-2, -0.5, family = "normal"),
+  width = elicit(90, 120, family = "normal")
 )
 ```
 
-The defaults say as little: a flat prior for the offset and the
-breakpoint, a flat one over the positive numbers for the coefficient,
-and a uniform one from 0 to 4 for the exponent. They are the defaults
-of `control_generic()`'s arguments, and the fit names the parameters
-left at them, in a message.
+The fit names the parameters left with flat priors, in a message.
 
 Leaving every prior at its default asks the gaugings for everything, as
 least squares does, and the most probable curve is then close to the
 least-squares one. But the sampler seldom settles on so little. A power
 law's coefficient, exponent and offset can stand in for one another, so
 a great many combinations fit the gaugings nearly as well, and the
-sampler is slow to cover them. On the Thompson gaugings, a fit with the
-default priors warns that the sampler has not settled, and sampling for
-twice as long does not cure it. Where the gaugings are all there is,
-fit by least squares, with `rc_powerlaw()`. A Bayesian fit earns its
-keep when there is something to say about the controls, which is why
-the fitting functions have no default control: to fit with nothing
-known, `control = control_generic()` has to be written out.
+sampler is slow to cover them. Where the gaugings are all there is, fit
+by least squares, with `rc_powerlaw()`. A Bayesian fit is for when there
+is something to say about the controls, which is why the fitting
+functions have no default control: to fit with nothing known,
+`control = control_generic()` has to be written out.
 
-One prior cannot be left out: the breakpoint's, which is the
-`activation` of `control_upper`. Under a flat prior, nothing holds a
-breakpoint that the gaugings do not locate, and the sampler can carry it
-off beyond them, so `rc_powerlaw2_bayes()` stops and asks for one. Any
-prior with limits will do, such as `prior_uniform(0.5, 3)` from the
-height of the banks, and it lets the breakpoint lie beyond the gaugings
-where that is what you know.
+### The draws
 
-## Notation
+Everything a Bayesian fit reports comes from its sample of parameters,
+which is there to use directly: a row for each draw, in the order
+sampled, with the run it came from as `chain`.
+
+```{r, eval = has_bam}
+fit$draws
+```
+
+### Notation
 
 BaRatin writes a power law as $Q = a (h - b)^c$, where this package
 writes $Q = a (h - c)^b$: the exponent is BaRatin's $c$ and this
@@ -297,5 +489,6 @@ control's is the breakpoint $k$.
 
 Le Coz, J., Renard, B., Bonnifait, L., Branger, F. and Le Boursicaud, R.
 (2014). Combining hydraulic knowledge and uncertain gaugings in the
-estimation of hydrometric rating curves: A Bayesian approach. *Journal of
-Hydrology*, 509, 573–587.
+estimation of hydrometric rating curves: A Bayesian approach. *Journal
+of Hydrology*, 509, 573–587.
+<https://doi.org/10.1016/j.jhydrol.2013.11.016>

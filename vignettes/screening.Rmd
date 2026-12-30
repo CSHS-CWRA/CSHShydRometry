@@ -163,7 +163,7 @@ same wherever it is measured.
 
 A gauging that was measured differently is only a problem for the rating
 if its discharge is affected. To see, fit a curve and look at each
-gauging's departure from it, as in `vignette("fitting")`:
+gauging's departure from it, as in `vignette("data-only")`:
 
 ```{r}
 fit <- rc_powerlaw_log(discharge, stage, data = thompson)
@@ -171,8 +171,12 @@ departure <- 100 * residuals(fit)
 ```
 
 ```{r}
-plot(thompson$stage, departure,
-     xlab = "Stage (m)", ylab = "Departure from the curve (%)")
+plot(
+  thompson$stage,
+  departure,
+  xlab = "Stage (m)",
+  ylab = "Departure from the curve (%)"
+)
 abline(h = 0, col = "grey")
 points(thompson$stage[wide], departure[wide], pch = 19)
 ```
@@ -195,8 +199,8 @@ Any column can stand in for `wide` here. The Water Survey's own rating
 table, where recorded, and the approval:
 
 ```{r}
-tapply(departure, gaugings$rating_table, mean) |> round(1)
-tapply(departure, gaugings$approval, mean) |> round(1)
+round(tapply(departure, gaugings$rating_table, mean), 1)
+round(tapply(departure, gaugings$approval, mean), 1)
 ```
 
 ## Reading the remarks

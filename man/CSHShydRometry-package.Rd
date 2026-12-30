@@ -6,7 +6,7 @@
 \alias{CSHShydRometry-package}
 \title{CSHShydRometry: Statistical Methods for Rating Curves}
 \description{
-Fits stage-discharge rating curves by a range of statistical methods, and attaches confidence and prediction limits to the fitted curve. Single-segment curves may be fitted as a power law (by ordinary or nonlinear least squares, on the log-log or the natural scale, or by generalised nonlinear least squares), as a polynomial, or by loess. Two-segment power-law curves are also supported: above an estimated breakpoint, the upper segment either takes over from the lower one or adds to it. Power laws can also be fitted by Bayesian inference, with priors from the hydraulic controls, using the 'BaM' engine through the 'RBaM' package. Every fit is given a 'predict()' method returning the same columns, so results from different approaches can be combined directly.
+Fits stage-discharge rating curves by a range of statistical methods, and attaches confidence and prediction limits to the fitted curve. Single-segment curves may be fitted as a power law (by ordinary or nonlinear least squares, on the log-log or the natural scale, or by generalised nonlinear least squares), as a polynomial, or by loess. Two-segment power-law curves are also supported: above an estimated breakpoint, the upper segment either takes over from the lower one or adds to it. Power laws can also be fitted by Bayesian inference, with priors from the hydraulic controls, by the 'BaRatin' method of Le Coz et al. (2014) \doi{10.1016/j.jhydrol.2013.11.016}, using the 'BaM' engine through the 'RBaM' package. Every fit is given a 'predict()' method returning the same columns, so results from different approaches can be combined directly.
 }
 \section{Fitting a rating curve}{
 
@@ -56,38 +56,48 @@ This interface may change:
 \item \code{\link[=var_const]{var_const()}} — the same scatter at every flow (constant variance).
 \item \code{\link[=var_power]{var_power()}} — scatter proportional to a power of the flow, with
 the power estimated; \code{\link[=rc_powerlaw]{rc_powerlaw()}} only at this time.
-\item \code{\link[=var_spec]{var_spec()}} — variances supplied by the user, typically from
-reported gauging uncertainties. A new observation's scatter is then
-not identified by the fit, so prediction limits are returned as \code{NA}.
 \item \code{\link[=var_linear]{var_linear()}} — scatter with a constant part and a part
 proportional to the flow, both estimated.
-\item \code{var_spec()} added to \code{var_const()}, \code{var_prop()} or
-\code{var_linear()} — the gaugings' own uncertainties, plus scatter they
-do not account for, which is estimated.
 }
-See \link{variance}.
+The standard deviation of each gauging's measurement error goes to the
+fitting function as \code{measurement_sd}, and the scheme then describes
+only the scatter beyond it. See \link{variance}.
 }
 
 \section{Confidence and prediction limits}{
 
-\code{predict()} returns the same columns whatever the model, the method or the
-weighting: \code{stage}, \code{fit}, and — when \code{conflev} or \code{predlev} is given —
-\code{ci_lwr}/\code{ci_upr} and \code{pi_lwr}/\code{pi_upr}. Quantities that cannot be computed
-come back as \code{NA} rather than as missing columns, so results from different
-approaches stack directly.
+\link[=predict.rating_curve]{predict()} returns the same columns whatever
+the model, the method or the variance scheme: \code{stage}, \code{fit}, and, when
+\code{conflev} or \code{predlev} is given, \code{ci_lwr}/\code{ci_upr} and
+\code{pi_lwr}/\code{pi_upr}; \code{pred_sd} with \code{include_pred_sd = TRUE}; and
+\code{extrapolated}, which marks the stages outside the gaugings. Quantities
+that cannot be computed come back as \code{NA} rather than as missing
+columns, so results from different approaches stack directly.
 
-For two-segment curves, \code{\link[=predict.rc_powerlaw2]{predict.rc_powerlaw2()}} takes a \code{method}. The
-default, \code{"delta"}, is fast but unreliable near the breakpoint, where the
-mean function is not differentiable; \code{"boot"} costs a refit per resample
-and behaves much better there. See \code{\link[=predict.rc_powerlaw2]{predict.rc_powerlaw2()}} for the detail.
+For every least-squares fit, \code{predict()} takes a \code{method}. The default,
+\code{\link[=method_delta]{method_delta()}}, is fast, but unreliable near the breakpoint of a
+two-segment curve, where the curve has a corner. \code{\link[=method_boot]{method_boot()}}, a
+bootstrap, costs a refit per resample and behaves much better there.
+Bayesian fits take no \code{method}: their limits come from the posterior
+draws. \code{\link[=rating_table]{rating_table()}} makes a table of stage and discharge from any
+fit, and \link[=plot.rating_curve]{plot()}, \code{\link[=plot_time]{plot_time()}} and \code{\link[=qqnorm]{qqnorm()}}
+draw the checks.
 }
 
 \section{Data}{
 
 \link{thompson} ships with the package and suits the single-segment models. The
 two-segment examples prefer the Ardeche at Sauze, from \code{\link[=sauze]{sauze()}},
-which has a clearer change of control; RBaM is a suggested dependency used
-only as a source of that data.
+which has a clearer change of control. Its gaugings come from the RBaM
+package, a suggested dependency, which the Bayesian fits also use to
+run BaM.
+}
+
+\section{Where to start}{
+
+\code{vignette("data-only")} works through a rating curve from the gaugings
+alone, and \code{vignette("bayesian")} through one that also uses what is
+known of the hydraulic controls.
 }
 
 \seealso{

@@ -9,16 +9,18 @@
 #' \describe{
 #'   \item{`call`}{The call that made the fit, as it was typed.}
 #'   \item{`gaugings`}{A tibble of the gaugings used, with columns
-#'     `discharge` and `stage`, after dropping any with a missing value,
-#'     and `date` if dates were given.}
+#'     `discharge` and `stage`, after dropping any with a missing value;
+#'     `measurement_sd` if the gaugings' uncertainties were given; and
+#'     `date` if dates were given.}
 #'   \item{`curve_parameters`}{The estimated parameters of the curve, as a named list with
 #'     one element per parameter type. For a multi-segment curve an element
 #'     holds one value per segment (for `k`, per breakpoint); elements may
 #'     differ in length where a parameter is fixed by how the segments join. Empty
 #'     for [rc_loess()], which has no parameters. [coef()] returns the same
 #'     estimates as a flat named vector.}
-#'   \item{`settings`}{The arguments the fit was made with, including any
-#'     user-supplied variances, aligned with `gaugings`. Enough to refit.}
+#'   \item{`settings`}{The arguments the fit was made with, including the
+#'     gaugings' measurement variances, aligned with `gaugings`. Enough to
+#'     refit.}
 #'   \item{`variance`}{For constructors with a `variance` argument: the
 #'     variance scheme, with what it estimated filled in. Printing the fit
 #'     shows the estimates by name.}
@@ -46,11 +48,10 @@
 #'     gaugings about the curve, on the scale the variance scheme sets. It
 #'     is in the units of discharge under [var_const()], a fraction of the
 #'     discharge under [var_prop()], and on the log scale for
-#'     [rc_powerlaw_log()]. Under [var_spec()] it is a scale factor for the
-#'     variances given, 1 when the gaugings scatter exactly as they say.
+#'     [rc_powerlaw_log()].
 #'     Where the scatter is estimated beside variances that are known
-#'     ([var_linear()], sums of schemes, and Bayesian fits) there is no
-#'     scale left to estimate, and it is 1.}
+#'     ([var_linear()], fits given `measurement_sd`, and Bayesian fits)
+#'     there is no scale left to estimate, and it is 1.}
 #'   \item{`weights_used`}{For constructors with a `variance` argument, the
 #'     weights the final model was fitted with.}
 #'   \item{`irls`}{For constructors with a `variance` argument: `NULL`, or
@@ -84,8 +85,14 @@ NULL
 #' with each parameter's estimate and standard error; how the gaugings
 #' scatter about it, with the scatter's estimated parameters; and how far
 #' the gaugings depart from the curve, in percent. A Bayesian fit adds
-#' its priors and whether the sampler settled. There is no `summary()`
-#' method: nothing is held back for one.
+#' its priors and whether the sampler settled. Nothing is held back, so
+#' `summary()` of a fit gives the fit itself, and prints the same.
+#'
+#' A least-squares fit ends with a note where something about the curve
+#' should not be missed: an exponent that no weir or channel gives (below
+#' 1 or above 3.5), an exponent that a two-segment fit held at the limit
+#' of the range it allows, or a polynomial or loess curve that falls as
+#' the stage rises somewhere among the gaugings.
 #'
 #' The standard errors say how well each parameter is pinned down, not
 #' how well the curve is: a power law's coefficient, exponent and offset
@@ -104,7 +111,8 @@ NULL
 #'
 #' @param x A rating curve fit.
 #' @param ... Ignored.
-#' @return `x`, invisibly. Called for the printed output.
+#' @return `x`, invisibly; `summary()` returns `object`. Called for the
+#'   printed output.
 #' @seealso [coef()][coef.rating_curve] and [vcov()][coef.rating_curve]
 #'   for the numbers printed.
 #' @examples
@@ -184,7 +192,113 @@ print.rating_curve <- function(x, ...) {
       )
     )
   }
+  notes <- fit_notes(x)
+  if (length(notes)) {
+    cat("\n")
+    cat(strwrap(paste("Note:", notes), width = 72, exdent = 2), sep = "\n")
+  }
   invisible(x)
+}
+
+
+#' @rdname print.rating_curve
+#' @param object A rating curve fit.
+#' @export
+summary.rating_curve <- function(object, ...) {
+  # print() holds nothing back, so the summary of a fit is the fit
+  object
+}
+
+
+#' What a reader of a fit should not miss
+#'
+#' Signs that a least-squares curve is not one to rely on, which the
+#' estimates alone do not make plain: an exponent no hydraulic control
+#' gives, an estimate held at a limit of the fit, and a curve that falls
+#' as the stage rises.
+#'
+#' @param x A fit.
+#' @return A character vector, one element per note; empty if none.
+#' @noRd
+fit_notes <- function(x) {
+  if (inherits(x, "rc_bayes")) {
+    # its priors say what is plausible, and its sampler has its own check
+    return(character(0))
+  }
+  if (inherits(x, c("rc_poly", "rc_loess"))) {
+    curve <- stats::predict(x)
+    falls <- falling_stages(curve$stage, curve$fit)
+    if (is.null(falls)) {
+      return(character(0))
+    }
+    return(sprintf(
+      paste(
+        "among the gaugings, this curve falls as the stage rises (between",
+        "stages %s and %s), which a rating curve should not. Look at",
+        "`plot()` of the fit%s."
+      ),
+      format(signif(falls[1], 3)),
+      format(signif(falls[2], 3)),
+      if (inherits(x, "rc_poly")) {
+        ", and consider a lower `degree` or a power law"
+      } else {
+        ", and consider a larger `span` or a power law"
+      }
+    ))
+  }
+  pars <- stats::coef(x)
+  exponents <- pars[intersect(c("b", "b1", "b2"), names(pars))]
+  notes <- character(0)
+  dry <- x$gaugings$discharge == 0
+  if (any(dry) && is.null(x$settings$offset)) {
+    bound <- max(x$gaugings$stage[dry])
+    if (isTRUE(all.equal(offset_of(x), bound))) {
+      notes <- sprintf(
+        paste(
+          "the offset is held at %s, the highest stage gauged with no",
+          "flow, and taken as known. The limits carry no uncertainty in",
+          "it, so they are too narrow at low stages."
+        ),
+        format(bound)
+      )
+    }
+  }
+  for (name in names(exponents)) {
+    b <- exponents[[name]]
+    # the two-segment fit keeps its exponents between 0 and 4
+    held <- inherits(x, "rc_powerlaw2") && (b < 1e-4 || b > 4 - 1e-4)
+    if (held) {
+      notes <- c(notes, sprintf(
+        paste(
+          "the exponent %s is at the limit of the range the fit allows",
+          "it, 0 to 4, so the fit did not settle on a value for it, and",
+          "its standard error means little. The gaugings may not show",
+          "two segments."
+        ),
+        name
+      ))
+    } else if (b < 1 || b > 3.5) {
+      notes <- c(notes, sprintf(
+        paste(
+          "the exponent %s is %s. Weirs and channels give exponents of",
+          "about 1.5 to 2.7, so one below 1 or above 3.5 suggests the",
+          "curve is not describing a hydraulic control. It may still",
+          "follow the gaugings, but take care beyond them."
+        ),
+        name,
+        format(signif(b, 3))
+      ))
+    }
+  }
+  notes
+}
+
+
+# The stages between which a curve falls as the stage rises, or NULL where
+# it never does. `stage` is increasing.
+falling_stages <- function(stage, discharge) {
+  falls <- which(diff(discharge) < 0)
+  if (length(falls)) range(stage[c(falls, falls + 1L)])
 }
 
 
@@ -195,8 +309,9 @@ curve_label <- function(x) {
   }
   if (inherits(x, "rc_poly")) {
     degree <- length(x$curve_parameters) - 1
-    terms <- c("b0", "b1 stage", sprintf("b%d stage^%d", 2:9, 2:9))
-    return(paste("discharge =", paste(terms[0:degree + 1], collapse = " + ")))
+    higher <- seq_len(degree)[-1]
+    terms <- c("b0", "b1 stage", sprintf("b%d stage^%d", higher, higher))
+    return(paste("discharge =", paste(terms, collapse = " + ")))
   }
   combine <- x$settings$combine
   if (is.null(combine)) {
@@ -222,8 +337,7 @@ curve_label <- function(x) {
 #'
 #' By the names the fit prints them under, which are those of the
 #' standard deviation they give a gauging: `sd`; `scale * discharge`;
-#' `intercept + scale * discharge`; or `scale * discharge^power`. Under
-#' `var_spec()` alone, `scale` multiplies the standard deviations given.
+#' `intercept + scale * discharge`; or `scale * discharge^power`.
 #'
 #' @param object A fit.
 #' @return A named numeric vector.
@@ -240,8 +354,7 @@ scatter_parameters <- function(object) {
     const = c(sd = if (is.null(g)) object$rse else g[["g1"]]),
     prop = c(scale = if (is.null(g)) object$rse else g[["g2"]]),
     linear = c(intercept = g[["g1"]], scale = g[["g2"]]),
-    power = c(scale = object$rse, power = variance$exponent),
-    spec = c(scale = object$rse)
+    power = c(scale = object$rse, power = variance$exponent)
   )
 }
 
@@ -258,13 +371,12 @@ scatter_label <- function(object) {
     const = "sd",
     prop = "scale * discharge",
     linear = "intercept + scale * discharge",
-    power = "scale * discharge^power",
-    spec = "scale * that given to var_spec()"
+    power = "scale * discharge^power"
   )
   if (variance$type == "sum") {
     return(paste0(
-      "each gauging's variance as given to var_spec(), plus that of\n  ",
-      "a standard deviation = ", form
+      "each gauging's measurement_sd, and beyond it a\n  ",
+      "standard deviation = ", form
     ))
   }
   paste("standard deviation of a gauging =", form)
@@ -358,8 +470,9 @@ coef.rc_powerlaw2 <- function(
   # "replace", and c2, which is k, under "add" and "growing"
   pars[["a2"]] <- object$curve_parameters$a[2]
   pars[["c2"]] <- object$curve_parameters$c[2]
-  # and c1 where `offset` was given
+  # and c1 and k where `offset` and `breakpoint` were given
   pars[["c1"]] <- object$curve_parameters$c[1]
+  pars[["k"]] <- object$curve_parameters$k
   pars[intersect(c("a1", "b1", "c1", "a2", "b2", "c2", "k"), names(pars))]
 }
 
@@ -425,7 +538,7 @@ nobs.rating_curve <- function(object, ...) {
 #'
 #' Residuals are calculated on the scale the model is fitted on, apart from
 #' the `"percent"` type: the log scale for [rc_powerlaw_log()], and
-#' discharge, in cubic meters per second, for every other fit. Nothing is
+#' discharge, in its own units, for every other fit. Nothing is
 #' transformed back. The `type` of residual is one of:
 #'
 #' * `"difference"`: observed minus fitted, so `log(observed) - log(fitted)`
@@ -458,8 +571,13 @@ nobs.rating_curve <- function(object, ...) {
 #' use the prediction standard deviation, the one behind the prediction
 #' limits of [predict()], where those of the fitted gaugings use the
 #' scatter alone. The two are close among the gaugings, and differ beyond
-#' them, where the curve is less certain. They are `NA` for a fit with no
-#' prediction limits: [rc_loess()], and fits with [var_spec()].
+#' them, where the curve is less certain.
+#'
+#' `new_measurement_sd` is the standard deviation of each new gauging's
+#' measurement error. It adds, as a variance, to the spread that the
+#' `"scaled"` and `"percentile"` residuals are measured against, so a
+#' gauging that is poorly measured is allowed to lie further from the
+#' curve.
 #'
 #' One new gauging says little: one in twenty lies outside 95% limits by
 #' chance. A pattern says more. Several on one side of the curve at every
@@ -470,9 +588,19 @@ nobs.rating_curve <- function(object, ...) {
 #' @param ... Must be empty.
 #' @param type The type of residual: `"difference"` (the default),
 #'   `"scaled"`, `"percent"` or `"percentile"`.
-#' @param new_stage,new_discharge The stage and discharge of gaugings the
-#'   curve was not fitted to, to get their residuals instead; see "New
-#'   gaugings".
+#' @param new_stage,new_discharge
+#'   <[`data-masking`][rlang::args_data_masking]> The stage and discharge
+#'   of gaugings the curve was not fitted to, to get their residuals
+#'   instead; see "New gaugings". Vectors, or expressions evaluated in
+#'   `new_data`, such as column names.
+#' @param new_data Optional data frame in which `new_stage`,
+#'   `new_discharge` and `new_measurement_sd` are evaluated.
+#' @param new_measurement_sd <[`data-masking`][rlang::args_data_masking]>
+#'   The standard deviation of the measurement error of each new
+#'   gauging's discharge, in the units of discharge: one value for every
+#'   new gauging or one for each. The default, 0, adds none. It widens
+#'   the spread that `"scaled"` and `"percentile"` residuals are measured
+#'   against; see "New gaugings".
 #' @return A numeric vector, one value per gauging in `object$gaugings`, or
 #'   per new gauging. A scaled or percent residual is `NaN` where there is
 #'   nothing to scale by: at a gauging of no flow that the curve fits
@@ -500,8 +628,9 @@ nobs.rating_curve <- function(object, ...) {
 #' residuals(
 #'   fit_early,
 #'   type = "percentile",
-#'   new_stage = late$stage,
-#'   new_discharge = late$discharge
+#'   new_data = late,
+#'   new_stage = stage,
+#'   new_discharge = discharge
 #' )
 #' @export
 fitted.rating_curve <- function(object, ...) {
@@ -516,11 +645,19 @@ residuals.rating_curve <- function(
   object,
   ...,
   type = c("difference", "scaled", "percent", "percentile"),
+  new_data = NULL,
   new_stage = NULL,
-  new_discharge = NULL
+  new_discharge = NULL,
+  new_measurement_sd = 0
 ) {
   rlang::check_dots_empty()
   type <- rlang::arg_match(type)
+  new_stage <- in_new_data(rlang::enquo(new_stage), new_data)
+  new_discharge <- in_new_data(rlang::enquo(new_discharge), new_data)
+  new_measurement_sd <- in_new_data(
+    rlang::enquo(new_measurement_sd),
+    new_data
+  )
   if (is.null(new_stage) && is.null(new_discharge)) {
     return(residual_of(
       object,
@@ -543,7 +680,9 @@ residuals.rating_curve <- function(
     discharge = new_discharge,
     fit = stats::predict(object, new_stage = new_stage)$fit,
     type = type,
-    sd = if (needs_sd) spread_at(object, new_stage)$prediction
+    sd = if (needs_sd) {
+      spread_at(object, new_stage, new_measurement_sd)$prediction
+    }
   )
 }
 
@@ -587,17 +726,17 @@ residual_df <- function(object) {
     return(model$dims$N - model$dims$p)
   }
   if (inherits(model, "loess")) {
-    return(model$n - model$enp)
+    # the smoother's approximate degrees of freedom, as predict.loess() has
+    return(model$one.delta^2 / model$two.delta)
   }
   stats::df.residual(model)
 }
 
 
 # Adds the prediction standard deviation to what predict() returned, for
-# `pred_sd = TRUE`, in the units of discharge. NA for a fit with no
-# prediction limits.
+# `include_pred_sd = TRUE`, in the units of discharge.
 add_pred_sd <- function(out, object) {
-  spread <- suppressMessages(spread_at(object, out$stage))
+  spread <- spread_at(object, out$stage)
   out$pred_sd <- sd_of_discharge(object, out$fit, spread$prediction)
   out
 }
@@ -623,14 +762,17 @@ sd_of_discharge <- function(object, fit, sd) {
 # gauging about the curve; and `prediction`, of a new gauging about the
 # fitted curve, where prediction^2 = curve^2 + scatter^2. Read back from
 # the limits predict() gives, which are the fit plus or minus a t quantile
-# times a standard deviation, so they hold beyond the gaugings too.
-spread_at <- function(object, stage) {
+# times a standard deviation, so they hold beyond the gaugings too. A new
+# gauging measured with standard deviation `new_measurement_sd` scatters
+# by that much more.
+spread_at <- function(object, stage, new_measurement_sd = 0) {
   level <- 0.95
   limits <- stats::predict(
     object,
     new_stage = stage,
     conflev = level,
-    predlev = level
+    predlev = level,
+    new_measurement_sd = new_measurement_sd
   )
   if (inherits(object, "rc_powerlaw_log")) {
     on_log <- c("fit", "ci_lwr", "ci_upr", "pi_lwr", "pi_upr")
@@ -640,23 +782,6 @@ spread_at <- function(object, stage) {
   curve <- (limits$ci_upr - limits$fit) / quantile
   prediction <- (limits$pi_upr - limits$fit) / quantile
   scatter <- sqrt(pmax(prediction^2 - curve^2, 0))
-  if (all(is.na(prediction))) {
-    # No prediction limits, so the fit says nothing of a new gauging's
-    # scatter. For drawing, take the fitted gaugings' as a guide.
-    # ponytail: specified variances belong to gaugings, not stages;
-    # interpolating them on the fitted discharge is a guide between them.
-    scatter <- stats::approx(
-      stats::fitted(object),
-      residual_sd(object),
-      xout = if (inherits(object, "rc_powerlaw_log")) {
-        exp(limits$fit)
-      } else {
-        limits$fit
-      },
-      rule = 2,
-      ties = mean
-    )$y
-  }
   list(curve = curve, scatter = scatter, prediction = prediction)
 }
 

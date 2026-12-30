@@ -42,7 +42,8 @@ The scatter's parameters are among them: \code{sd}, \code{scale} or \code{interc
 and \code{scale}, by the variance scheme; see \code{\link[=rc_powerlaw_bayes]{rc_powerlaw_bayes()}}.
 }
 \examples{
-\dontshow{if (CSHShydRometry:::bam_available()) withAutoprint(\{ # examplesIf}
+# Not run: this needs BaM, which `install_bam()` installs.
+\dontrun{
 sauze <- sauze()
 riffle <- control_generic(
   activation = prior_uniform(-1.5, 0),
@@ -58,12 +59,13 @@ fit <- rc_powerlaw2_bayes(
   discharge,
   stage,
   data = sauze,
-  variance = var_spec(sd = sauze$uncertainty_sd) + var_linear(),
+  measurement_sd = uncertainty_sd,
+  variance = var_linear(),
   control_lower = riffle,
   control_upper = channel
 )
 plot_trace(fit)
-\dontshow{\}) # examplesIf}
+}
 }
 \seealso{
 \link[=plot.rating_curve]{plot()} for the curve and the residuals

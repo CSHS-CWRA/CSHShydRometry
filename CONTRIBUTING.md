@@ -36,7 +36,6 @@ and check out a more detailed guide to
     any roxygen comments;
   * rebuild `README.md` with `devtools::build_readme()` if you changed
     `README.Rmd` (edit `README.Rmd`, not `README.md`);
-  * add a line to `NEWS.md` describing any user-facing change;
   * check that `devtools::check()` passes.
 * Push to your fork, and submit a pull request to `main` at
   `CSHS-CWRA/CSHShydRometry`.

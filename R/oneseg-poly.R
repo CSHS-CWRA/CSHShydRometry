@@ -1,6 +1,16 @@
 # Polynomial rating curve.
 
-#' Fit polynomial rating curve
+#' Fit a polynomial rating curve
+#'
+#' Fits discharge as a polynomial in stage,
+#' `b0 + b1 stage + b2 stage^2 + ...`, by least squares. A polynomial is
+#' a curve of convenience: it can follow gaugings that no single power
+#' law fits, but nothing in the hydraulics says the rating has this form.
+#' It needs gaugings throughout the range of stage, and should not be
+#' used beyond them, where it can turn, fall as the stage rises, or go
+#' below zero. Printing the fit and [rating_table()] say so when it does.
+#' Keep the degree low: each degree is one more parameter to estimate,
+#' and a high degree follows the scatter of the gaugings, not the river.
 #'
 #' @param discharge <[`data-masking`][rlang::args_data_masking]> Discharge: a
 #'   vector, or an expression evaluated in `data`, such as a column name.
@@ -13,17 +23,24 @@
 #'   is kept with the gaugings, so that [plot_time()] can show residuals
 #'   over time and [plot()][plot.rating_curve] can colour the gaugings by
 #'   month.
-#' @param na_action What to do with a gauging whose stage or discharge is
-#'   missing, or whose variance is, under [var_spec()]: `"error"` (the
-#'   default) stops, and says how many there are; `"drop"` fits without
-#'   them, and says so in a message.
+#' @param na_action What to do with a gauging whose stage, discharge or
+#'   `measurement_sd` is missing: `"error"` (the default) stops, and says
+#'   how many there are; `"drop"` fits without them, and says so in a
+#'   message.
+#' @param measurement_sd <[`data-masking`][rlang::args_data_masking]> The
+#'   standard deviation of the measurement error of each gauging's
+#'   discharge, in the units of discharge: one value for every gauging or
+#'   one for each. It may be an expression evaluated in `data`, such as a
+#'   column name. With the default, 0, `variance` describes all of the
+#'   scatter. See "Measurement uncertainty" in [variance].
 #' @param ... Must be empty. Present so that every argument after it has
 #'   to be named in full.
-#' @param degree Polynomial degree; positive whole number. Default 2.
-#' @param variance `r lifecycle::badge("experimental")` How the variance of
-#'   the gaugings about the curve is modelled: `var_prop()` (or `"prop"`,
-#'   the default), `var_const()` (or `"const"`), or `var_spec()` with
-#'   each gauging's uncertainty. See [variance].
+#' @param degree The degree of the polynomial: a positive whole number,
+#'   2 by default. There must be more gaugings than `degree + 1`.
+#' @param variance `r lifecycle::badge("experimental")` How the gaugings
+#'   scatter about the curve, beyond any `measurement_sd`: `var_prop()`
+#'   (or `"prop"`, the default), `var_const()` (or `"const"`) or
+#'   `var_linear()` (or `"linear"`). See [variance].
 #' @return An `rc_poly` object; see [rating_curve] for its contents. The
 #'   coefficients are named `b0`, `b1`, ... by power of `stage`.
 #' @seealso [predict()][predict.rating_curve] for discharge at given stages,
@@ -39,17 +56,20 @@ rc_poly <- function(
   data = NULL,
   date = NULL,
   na_action = c("error", "drop"),
+  measurement_sd = 0,
   degree = 2,
   variance = var_prop()
 ) {
   # error checks and warnings
   # discharge and stage may use columns of `data`, or be vectors
+  check_data_not_first(rlang::enquo(discharge), "rc_poly")
   rlang::check_dots_empty()
   checkmate::assert_data_frame(data, null.ok = TRUE)
   rlang::check_required(discharge)
   rlang::check_required(stage)
   discharge <- rlang::eval_tidy(rlang::enquo(discharge), data)
   stage <- rlang::eval_tidy(rlang::enquo(stage), data)
+  measurement_sd <- rlang::eval_tidy(rlang::enquo(measurement_sd), data)
   date <- rlang::eval_tidy(rlang::enquo(date), data)
   if (!is.null(date)) {
     return(fit_keeping_dates(rc_poly, as.list(environment())))
@@ -57,17 +77,20 @@ rc_poly <- function(
   checkmate::assert_numeric(discharge, min.len = 1L)
   checkmate::assert_numeric(stage, len = length(discharge))
   checkmate::assert_count(degree, positive = TRUE)
-  # the weighting scheme; specified weights are kept aligned with the
+  # the variance scheme, with the measurement uncertainties of the
   # gaugings that remain
   na_action <- rlang::arg_match(na_action)
-  keep <- usable_gaugings(discharge, stage, variance, na_action)
+  measurement_sd <- check_measurement_sd(measurement_sd, length(discharge))
+  keep <- usable_gaugings(discharge, stage, measurement_sd, na_action)
   weighting <- resolve_variance(
     variance,
     keep = keep,
-    fitter = "rc_poly"
+    fitter = "rc_poly",
+    measurement_sd = measurement_sd
   )
   discharge <- discharge[keep]
   stage <- stage[keep]
+  check_enough_gaugings(length(discharge), degree + 1L)
   if (has_scatter(weighting)) {
     return(fit_with_scatter(
       rc_poly,
@@ -173,23 +196,29 @@ predict.rc_poly <- function(
   object,
   new_stage = NULL,
   ...,
+  new_data = NULL,
   conflev = NULL,
   predlev = NULL,
-  pred_sd = FALSE,
+  include_pred_sd = FALSE,
+  new_measurement_sd = 0,
   method = method_delta()
 ) {
   method <- resolve_method(method)
-  checkmate::assert_flag(pred_sd)
-  checkmate::assert_number(conflev, null.ok = TRUE, lower = 0, upper = 1)
-  checkmate::assert_number(predlev, null.ok = TRUE, lower = 0, upper = 1)
+  checkmate::assert_flag(include_pred_sd)
   rlang::check_dots_empty()
+  new_stage <- in_new_data(rlang::enquo(new_stage), new_data)
+  new_measurement_sd <- in_new_data(
+    rlang::enquo(new_measurement_sd),
+    new_data
+  )
   predict_rows(
     object,
     new_stage,
     conflev,
     predlev,
-    pred_sd,
+    include_pred_sd,
     dry = FALSE,
+    new_measurement_sd = new_measurement_sd,
     compute = function(new_stage) {
       if (method$name == "boot") {
         return(boot_limits(
@@ -197,19 +226,22 @@ predict.rc_poly <- function(
           new_stage = new_stage,
           conflev = conflev,
           predlev = predlev,
-          pred_sd = pred_sd,
+          pred_sd = include_pred_sd,
           settings = method
         ))
       }
       if (has_scatter(object$settings$variance)) {
-        return(scatter_limits(object, new_stage, conflev, predlev, pred_sd))
+        return(scatter_limits(
+          object,
+          new_stage,
+          conflev,
+          predlev,
+          include_pred_sd
+        ))
       }
       predlim <- !is.null(predlev)
       conflim <- !is.null(conflev)
       wts_code <- object$settings$variance$type
-      if (predlim && wts_code == "spec") {
-        message("Note: prediction limits cannot be computed for specified weights")
-      }
       stage <- if (is.null(new_stage)) stage_grid(object) else new_stage
       # NA stages are allowed, and come back as NA rows; Inf is an error
       checkmate::assert_numeric(
@@ -243,15 +275,7 @@ predict.rc_poly <- function(
         colnames(ci_mat) <- paste0("ci_", colnames(ci_mat))
         out_df <- cbind(out_df, as.data.frame(ci_mat))
       }
-      # Under "spec" weights the observation variances are supplied rather than
-      # estimated, so a new observation's scatter is not identified. Return the
-      # columns as NA rather than dropping them, so that the set of columns
-      # depends only on what was asked for.
-      if (predlim && wts_code == "spec") {
-        out_df$pi_lwr <- NA_real_
-        out_df$pi_upr <- NA_real_
-      }
-      if (predlim && wts_code != "spec") {
+      if (predlim) {
         if (wts_code == "const") {
           pi_mat <- stats::predict(
             mod,
@@ -259,7 +283,7 @@ predict.rc_poly <- function(
             interval = "prediction",
             level = predlev
           )
-        } else if (wts_code == "prop") {
+        } else {
           # proportional weights: the same limits as for rc_powerlaw()
           pi_mat <- nlspw_limits(
             mod,
@@ -273,7 +297,7 @@ predict.rc_poly <- function(
         out_df <- cbind(out_df, as.data.frame(pi_mat))
       }
       out_df <- tibble::as_tibble(out_df)
-      if (pred_sd) {
+      if (include_pred_sd) {
         out_df <- add_pred_sd(out_df, object)
       }
       out_df

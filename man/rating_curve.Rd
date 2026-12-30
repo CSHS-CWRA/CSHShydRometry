@@ -12,16 +12,18 @@ interface:
 \describe{
 \item{\code{call}}{The call that made the fit, as it was typed.}
 \item{\code{gaugings}}{A tibble of the gaugings used, with columns
-\code{discharge} and \code{stage}, after dropping any with a missing value,
-and \code{date} if dates were given.}
+\code{discharge} and \code{stage}, after dropping any with a missing value;
+\code{measurement_sd} if the gaugings' uncertainties were given; and
+\code{date} if dates were given.}
 \item{\code{curve_parameters}}{The estimated parameters of the curve, as a named list with
 one element per parameter type. For a multi-segment curve an element
 holds one value per segment (for \code{k}, per breakpoint); elements may
 differ in length where a parameter is fixed by how the segments join. Empty
 for \code{\link[=rc_loess]{rc_loess()}}, which has no parameters. \code{\link[=coef]{coef()}} returns the same
 estimates as a flat named vector.}
-\item{\code{settings}}{The arguments the fit was made with, including any
-user-supplied variances, aligned with \code{gaugings}. Enough to refit.}
+\item{\code{settings}}{The arguments the fit was made with, including the
+gaugings' measurement variances, aligned with \code{gaugings}. Enough to
+refit.}
 \item{\code{variance}}{For constructors with a \code{variance} argument: the
 variance scheme, with what it estimated filled in. Printing the fit
 shows the estimates by name.}
@@ -50,11 +52,10 @@ is part of the interface.}
 gaugings about the curve, on the scale the variance scheme sets. It
 is in the units of discharge under \code{\link[=var_const]{var_const()}}, a fraction of the
 discharge under \code{\link[=var_prop]{var_prop()}}, and on the log scale for
-\code{\link[=rc_powerlaw_log]{rc_powerlaw_log()}}. Under \code{\link[=var_spec]{var_spec()}} it is a scale factor for the
-variances given, 1 when the gaugings scatter exactly as they say.
+\code{\link[=rc_powerlaw_log]{rc_powerlaw_log()}}.
 Where the scatter is estimated beside variances that are known
-(\code{\link[=var_linear]{var_linear()}}, sums of schemes, and Bayesian fits) there is no
-scale left to estimate, and it is 1.}
+(\code{\link[=var_linear]{var_linear()}}, fits given \code{measurement_sd}, and Bayesian fits)
+there is no scale left to estimate, and it is 1.}
 \item{\code{weights_used}}{For constructors with a \code{variance} argument, the
 weights the final model was fitted with.}
 \item{\code{irls}}{For constructors with a \code{variance} argument: \code{NULL}, or

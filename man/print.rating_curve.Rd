@@ -2,27 +2,39 @@
 % Please edit documentation in R/rating-curve.R
 \name{print.rating_curve}
 \alias{print.rating_curve}
+\alias{summary.rating_curve}
 \title{Print a rating curve fit}
 \usage{
 \method{print}{rating_curve}(x, ...)
+
+\method{summary}{rating_curve}(object, ...)
 }
 \arguments{
 \item{x}{A rating curve fit.}
 
 \item{...}{Ignored.}
+
+\item{object}{A rating curve fit.}
 }
 \value{
-\code{x}, invisibly. Called for the printed output.
+\code{x}, invisibly; \code{summary()} returns \code{object}. Called for the
+printed output.
 }
 \description{
 Shows everything a fit estimated: the call that made it; the curve,
 with each parameter's estimate and standard error; how the gaugings
 scatter about it, with the scatter's estimated parameters; and how far
 the gaugings depart from the curve, in percent. A Bayesian fit adds
-its priors and whether the sampler settled. There is no \code{summary()}
-method: nothing is held back for one.
+its priors and whether the sampler settled. Nothing is held back, so
+\code{summary()} of a fit gives the fit itself, and prints the same.
 }
 \details{
+A least-squares fit ends with a note where something about the curve
+should not be missed: an exponent that no weir or channel gives (below
+1 or above 3.5), an exponent that a two-segment fit held at the limit
+of the range it allows, or a polynomial or loess curve that falls as
+the stage rises somewhere among the gaugings.
+
 The standard errors say how well each parameter is pinned down, not
 how well the curve is: a power law's coefficient, exponent and offset
 can stand in for one another, so each can be uncertain where the curve

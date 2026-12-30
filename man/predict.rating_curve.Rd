@@ -15,18 +15,22 @@
   object,
   new_stage = NULL,
   ...,
+  new_data = NULL,
   conflev = NULL,
   predlev = NULL,
-  pred_sd = FALSE
+  include_pred_sd = FALSE,
+  new_measurement_sd = 0
 )
 
 \method{predict}{rc_loess}(
   object,
   new_stage = NULL,
   ...,
+  new_data = NULL,
   conflev = NULL,
   predlev = NULL,
-  pred_sd = FALSE,
+  include_pred_sd = FALSE,
+  new_measurement_sd = 0,
   method = method_delta()
 )
 
@@ -34,9 +38,11 @@
   object,
   new_stage = NULL,
   ...,
+  new_data = NULL,
   conflev = NULL,
   predlev = NULL,
-  pred_sd = FALSE,
+  include_pred_sd = FALSE,
+  new_measurement_sd = 0,
   method = method_delta()
 )
 
@@ -44,9 +50,11 @@
   object,
   new_stage = NULL,
   ...,
+  new_data = NULL,
   conflev = NULL,
   predlev = NULL,
-  pred_sd = FALSE,
+  include_pred_sd = FALSE,
+  new_measurement_sd = 0,
   method = method_delta()
 )
 
@@ -54,9 +62,11 @@
   object,
   new_stage = NULL,
   ...,
+  new_data = NULL,
   conflev = NULL,
   predlev = NULL,
-  pred_sd = FALSE,
+  include_pred_sd = FALSE,
+  new_measurement_sd = 0,
   method = method_delta()
 )
 
@@ -64,9 +74,11 @@
   object,
   new_stage = NULL,
   ...,
+  new_data = NULL,
   conflev = NULL,
   predlev = NULL,
-  pred_sd = FALSE,
+  include_pred_sd = FALSE,
+  new_measurement_sd = 0,
   method = method_delta()
 )
 }
@@ -75,7 +87,9 @@
 \code{\link[=rc_poly]{rc_poly()}}, \code{\link[=rc_loess]{rc_loess()}}, \code{\link[=rc_powerlaw2]{rc_powerlaw2()}}, \code{\link[=rc_powerlaw_bayes]{rc_powerlaw_bayes()}}
 or \code{\link[=rc_powerlaw2_bayes]{rc_powerlaw2_bayes()}}.}
 
-\item{new_stage}{Stages at which to predict discharge. If \code{NULL}, a grid
+\item{new_stage}{<\code{\link[rlang:args_data_masking]{data-masking}}> Stages at
+which to predict discharge: a vector, or an expression evaluated in
+\code{new_data}, such as a column name. If \code{NULL}, a grid
 of 1000 equally spaced stages spanning the gauged range is used. A
 stage that is \code{NA} gives a row of \code{NA}s, so there is a row for each
 stage given. A stage at or below the offset of a power law gives a
@@ -85,15 +99,19 @@ discharge of zero; see "Below the offset".}
 to be named in full, and a misspelt one is an error, not silently
 ignored.}
 
+\item{new_data}{Optional data frame in which \code{new_stage} and
+\code{new_measurement_sd} are evaluated.}
+
 \item{conflev}{The level of the confidence limits, which are for the
-curve; if \code{NULL}, none are returned.}
+curve: a number between 0 and 1, such as 0.95. If \code{NULL}, none are
+returned.}
 
-\item{predlev}{The level of the prediction limits, which are for a new
-gauging; if \code{NULL}, none are returned.}
+\item{predlev}{The level of the prediction limits; see "What the
+prediction limits include". If \code{NULL}, none are returned.}
 
-\item{pred_sd}{If \code{TRUE}, add the prediction standard deviation as a
-column, \code{pred_sd}: the standard deviation of a new gauging about the
-fitted curve at each stage, which the prediction limits are built from.
+\item{include_pred_sd}{If \code{TRUE}, add the prediction standard deviation
+as a column, \code{pred_sd}: the standard deviation that the prediction
+limits are built from.
 It combines the uncertainty of the curve with the scatter of a gauging,
 so it is not the standard error of the fitted curve. It is in the
 units of discharge: for \code{\link[=rc_powerlaw_log]{rc_powerlaw_log()}}, which takes a new gauging
@@ -101,11 +119,17 @@ to be lognormal about the curve, it is the standard deviation of that
 lognormal distribution. With \code{method = "boot"}, the curve's part is
 the spread of the refitted curves.}
 
+\item{new_measurement_sd}{<\code{\link[rlang:args_data_masking]{data-masking}}>
+The standard deviation of the measurement error of a new gauging at
+each stage, to add to the prediction limits and to \code{pred_sd}: in the
+units of discharge, as one value for every stage or one for each.
+The default, 0, adds none. See "What the prediction limits include".}
+
 \item{method}{For least-squares fits, how the limits are computed:
 \code{\link[=method_delta]{method_delta()}} (the default, or \code{"delta"}), the fit's own analytic
 limits, or \code{\link[=method_boot]{method_boot()}} (or \code{"boot"}), a bootstrap, whose settings
 go in \code{method_boot()}, such as the number of resamples. See "Choosing
-a method" and "The bootstrap".}
+a method" and "The bootstrap". A Bayesian fit has no \code{method}.}
 }
 \value{
 A tibble with the stages (\code{stage}), the predicted discharges
@@ -125,6 +149,24 @@ adds confidence limits, prediction limits and the prediction standard
 deviation. It works the same way for every kind of fit: call
 \code{predict(fit, ...)}, and R picks the method for the fit's class.
 }
+\section{What the prediction limits include}{
+
+Confidence limits hold the uncertainty of the curve. Prediction limits
+add the scatter that the fit's variance scheme describes: the scatter
+of a gauging about the curve, beyond any \code{measurement_sd} the fit was
+given.
+
+\code{new_measurement_sd} is the standard deviation of the measurement
+error of a new gauging: the difference between the discharge it
+measures and the river's discharge at the time. It is added, as a
+variance, to the prediction limits and to \code{pred_sd}; \code{\link[=residuals]{residuals()}}
+takes it too, for gaugings already made. It changes nothing unless
+\code{predlev} or
+\code{include_pred_sd} asks for one of the two. For \code{\link[=rc_powerlaw_log]{rc_powerlaw_log()}},
+which works on the log scale, it is taken to that scale approximately,
+as a fraction of the fitted discharge.
+}
+
 \section{Choosing a method}{
 
 The default, \code{"delta"}, gives the fit's own analytic limits. For the
@@ -135,12 +177,15 @@ gaugings.
 For a two-segment curve the delta method \strong{is not reliable near the
 breakpoint}. The curve has a corner at \code{stage = k}, so the
 approximation switches form there and the limits jump: on one fitted
-curve the band widened from 29 to 242 m^3 s^-1 across the breakpoint. In
-a simulation study a nominal 95\% delta interval covered the true curve
-only about two-thirds of the time just above the breakpoint, against
-roughly 97\% for \code{"boot"}. Away from the breakpoint it behaves normally.
-So use \code{"delta"} for a quick look or where the breakpoint is not of
-interest, and \code{"boot"} where the limits there matter.
+curve the band widened from 29 to 242 m^3 s^-1 across the breakpoint.
+Limits that jump like that cannot both be right, and those just above
+the breakpoint should not be relied on. The bootstrap's band has no
+such jump, because each resample has a breakpoint of its own. Away
+from the breakpoint the delta method behaves normally. So use
+\code{"delta"} for a quick look or where the breakpoint is not of interest,
+and \code{"boot"} where the limits there matter. A breakpoint given to the
+fit as known, with \code{breakpoint}, leaves no corner to estimate, and the
+delta method is then sound on both sides of it.
 
 (A third approach, drawing parameter vectors from their asymptotic
 normal distribution and pushing each draw through the model, was tried
@@ -155,8 +200,8 @@ curves, and the limits are meaningless.)
 resamples the gaugings with replacement, refits the
 curve to each resample with the arguments the fit was made with, and
 summarises the spread of the refitted curves. For a two-segment curve
-each refit repeats the search over starting breakpoints. Under
-\code{\link[=var_spec]{var_spec()}} the variances are resampled along with the gaugings. A
+each refit repeats the search over starting breakpoints. Where the fit
+was given \code{measurement_sd}, each gauging's is resampled along with it. A
 resample fails if its fit errors or its reweighting does not converge;
 failed resamples are redrawn, up to \code{B * max_tries_factor} attempts in
 all. The number of resamples that fitted is recorded in
@@ -170,8 +215,7 @@ assumption that the scatter is normal. Prediction limits, and \code{pred_sd},
 add the scatter of a new gauging, from the fit's variance scheme and
 residual standard error, to the spread of the refitted curves, and use
 the t distribution on the fit's residual degrees of freedom, on the
-scale the model is fitted on. They still assume normal scatter, and are
-\code{NA} where the delta method's are.
+scale the model is fitted on. They still assume normal scatter.
 
 The bootstrap costs a refit for each resample, and with few gaugings the
 resamples are a coarse picture of the sampling variation, so its limits
@@ -202,18 +246,8 @@ smoother's approximations. The approximation is good with plenty of
 gaugings, and poorer with few, beyond the range of the gaugings, or
 near the breakpoint of a two-segment curve. The limits are exact only
 for fits that are linear in their parameters with weights fixed in
-advance: \code{\link[=rc_poly]{rc_poly()}} with \code{\link[=var_const]{var_const()}} or \code{\link[=var_spec]{var_spec()}}, and
-\code{\link[=rc_powerlaw_log]{rc_powerlaw_log()}} with \code{offset} given.
-}
-
-\section{Where there are no prediction limits}{
-
-Two kinds of fit say nothing about how a new gauging scatters, so their
-prediction limits and \code{pred_sd} are \code{NA}, with a note: fits with
-\code{\link[=var_spec]{var_spec()}} alone, whose uncertainties belong to the fitted gaugings, and
-\code{\link[=rc_loess]{rc_loess()}}, for which prediction limits are not implemented. Adding
-scatter to estimate, as in \code{var_spec(sd = ) + var_prop()}, gives
-prediction limits to both; see \link{variance}.
+advance: \code{\link[=rc_poly]{rc_poly()}} with \code{\link[=var_const]{var_const()}}, and \code{\link[=rc_powerlaw_log]{rc_powerlaw_log()}} with
+\code{offset} given.
 }
 
 \section{Below the offset}{
@@ -236,8 +270,8 @@ interval for the curve: the percentiles, at each stage, of the curves
 the draws give. \code{pi_lwr} and \code{pi_upr} are percentiles of the posterior
 predictive distribution of a gauging, which adds the scatter each draw
 estimates to its curve, and \code{pred_sd} is that distribution's standard
-deviation. As with a sum of variance schemes, the scatter of a new
-gauging leaves out measurement error. There is no \code{method} to choose,
+deviation. \code{new_measurement_sd} adds a new gauging's measurement error
+to the scatter of every draw. There is no \code{method} to choose,
 and no straight-line approximation or t distribution behind the limits;
 they are as good as the draws, of which there are 1000 by default.
 }
@@ -252,7 +286,7 @@ predict(fit, c(1, 3, 6))
 predict(fit, c(1, 3, 6), conflev = 0.95, predlev = 0.95)
 
 # the prediction standard deviation
-predict(fit, c(1, 3, 6), pred_sd = TRUE)
+predict(fit, c(1, 3, 6), include_pred_sd = TRUE)
 
 # bootstrap limits; B is small here to keep the example quick
 set.seed(1)
@@ -270,7 +304,6 @@ predict(fit_log, c(1, 3, 6), conflev = 0.95)
 fit_poly <- rc_poly(discharge, stage, data = thompson, degree = 3)
 predict(fit_poly, c(1, 3, 6), conflev = 0.95)
 
-# loess has confidence limits only
 fit_loess <- rc_loess(discharge, stage, data = thompson)
 predict(fit_loess, c(1, 3, 6), conflev = 0.95)
 
@@ -278,6 +311,28 @@ predict(fit_loess, c(1, 3, 6), conflev = 0.95)
 rbind(
   predict(fit, 3, conflev = 0.95),
   predict(fit_loess, 3, conflev = 0.95)
+)
+
+# Measurement error. The fit is given the standard deviation of each
+# gauging's; a new gauging at each stage is taken to have one of 2\% of
+# the flow.
+reported <- thompson[!is.na(thompson$uncertainty_pct), ]
+fit_known <- rc_powerlaw(
+  discharge,
+  stage,
+  data = reported,
+  measurement_sd = uncertainty_pct / 100 * discharge / 2
+)
+at <- tibble::tibble(stage = c(1, 3, 6))
+at$flow <- predict(fit_known, stage, new_data = at)$fit
+predict(fit_known, stage, new_data = at, predlev = 0.95)
+# with the measurement error of the new gauging
+predict(
+  fit_known,
+  stage,
+  new_data = at,
+  predlev = 0.95,
+  new_measurement_sd = 0.02 * flow
 )
 
 # A two-segment curve: compare the two methods either side of the

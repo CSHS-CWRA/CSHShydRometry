@@ -6,11 +6,6 @@ url: https://cshs-cwra.github.io/CSHShydRometry/
 template:
   bootstrap: 5
 
-# Not on CRAN yet, so there are no release dates to look up (the lookup
-# also needs a network connection).
-news:
-  cran_dates: false
-
 reference:
   - title: Fitting a single-segment curve
     desc: >
@@ -68,3 +63,15 @@ reference:
       - thompson
       - thompson_full
       - sauze
+
+articles:
+  - title: Start here
+    desc: A rating curve from start to finish, two ways.
+    contents:
+      - data-only
+      - bayesian
+
+  - title: Going further
+    contents:
+      - uncertainty
+      - screening

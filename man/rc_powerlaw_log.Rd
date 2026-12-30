@@ -86,7 +86,7 @@ uncertainty in \eqn{c} is left out.
 
 \section{Variance}{
 
-There is no \code{variance} argument. Equal scatter on the log scale already
+There is no \code{variance} argument, and no \code{measurement_sd}. Equal scatter on the log scale already
 means a standard deviation proportional to the flow, which is usually why
 one would model the variance of a fit on the original scale, so it is not
 implemented here. Taking logs does not always even out the scatter

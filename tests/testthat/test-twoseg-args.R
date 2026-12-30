@@ -23,16 +23,23 @@ two_control <- function() {
 
 sauze_fit <- function(combine = "replace", variance = "const") {
   d <- sauze()
-  if (identical(variance, "spec")) {
-    variance <- var_spec(sd = d$uQ)
-  }
-  rc_powerlaw2(Q, H, data = d, combine = combine, variance = variance, breakpoint_start = 1)
+  # "known": the gaugings' reported uncertainties, and scatter beyond them
+  known <- identical(variance, "known")
+  rc_powerlaw2(
+    Q,
+    H,
+    data = d,
+    combine = combine,
+    measurement_sd = if (known) uQ else 0,
+    variance = if (known) "prop" else variance,
+    breakpoint_start = 1
+  )
 }
 
 # -- arguments -----------------------------------------------------------------
 
 test_that("too few gaugings is an error", {
-  expect_error(rc_powerlaw2(1:6, 1:6), "too few")
+  expect_error(rc_powerlaw2(1:6, 1:6), "at least 7 gaugings: there are 6")
 })
 
 test_that("a misspelled argument is an error, not ignored", {
@@ -53,6 +60,25 @@ test_that("breakpoint holds the breakpoint at a stage", {
   expect_equal(fit$curve_parameters[["k"]], 1.8)
   expect_equal(fit$settings$breakpoint, 1.8)
   expect_equal(fit$breakpoint_search$start, 1.8)
+  # A breakpoint that is given is known, not estimated: it is no parameter
+  # of the model, so it takes no degree of freedom and widens no limit.
+  free <- rc_powerlaw2(Q, H, data = sauze())
+  held <- rc_powerlaw2(
+    Q,
+    H,
+    data = sauze(),
+    breakpoint = free$curve_parameters$k
+  )
+  expect_false("k" %in% names(coef(held$model)))
+  expect_equal(coef(held), coef(free), tolerance = 1e-4)
+  expect_equal(df.residual(held$model), df.residual(free$model) + 1)
+  se <- function(fit) sqrt(diag(vcov(fit)))[c("a1", "b1", "c1", "b2", "c2")]
+  expect_true(all(se(held) < se(free)))
+  width <- function(fit) {
+    limits <- predict(fit, new_stage = c(0.5, 1, 2, 4), conflev = 0.95)
+    limits$ci_upr - limits$ci_lwr
+  }
+  expect_true(all(width(held) < width(free)))
   # held, there is nothing to search for
   expect_error(
     rc_powerlaw2(Q, H, data = sauze(), breakpoint = 1.8, breakpoint_start = 1),
@@ -109,13 +135,13 @@ test_that("breakpoint_start must leave three gaugings in each segment", {
   )
 })
 
-test_that("two-segment fits keep the specified weights for the bootstrap", {
+test_that("two-segment fits keep measurement_sd for the bootstrap", {
   d <- sauze()
-  fit <- rc_powerlaw2(Q, H, data = d, variance = var_spec(sd = d$uQ), breakpoint_start = 1)
+  fit <- rc_powerlaw2(Q, H, data = d, measurement_sd = uQ, breakpoint_start = 1)
   expect_equal(fit$settings$variance$values, d$uQ^2)
 })
 
-test_that("specified variances stay aligned when gaugings are dropped", {
+test_that("measurement_sd stays aligned when gaugings are dropped", {
   d <- sauze()
   w <- d$uQ^2
   d$Q[5] <- NA
@@ -124,7 +150,7 @@ test_that("specified variances stay aligned when gaugings are dropped", {
     H,
     data = d,
     na_action = "drop",
-    variance = var_spec(var = w),
+    measurement_sd = uQ,
     breakpoint_start = 1
   ))
   expect_equal(fit$settings$variance$values, w[-5])
@@ -148,26 +174,22 @@ test_that("delta prediction limits under each weighting", {
 # -- boot ----------------------------------------------------------------------
 
 test_that("boot prediction limits under each weighting", {
-  for (wc in c("const", "prop", "spec")) {
+  for (wc in c("const", "prop", "known")) {
     fit <- sauze_fit("replace", wc)
     p <- suppressWarnings(
       boot_limits(fit, new_stage = c(1, 3), conflev = 0.9, predlev = 0.9,
                        settings = method_boot(B = 10))
     )
     expect_named(p, c("stage", "fit", "ci_lwr", "ci_upr", "pi_lwr", "pi_upr"))
-    if (wc == "spec") {
-      expect_true(all(is.na(p$pi_lwr)))
-    } else {
-      expect_true(all(p$pi_lwr < p$fit & p$fit < p$pi_upr), info = wc)
-    }
+    expect_true(all(p$pi_lwr < p$fit & p$fit < p$pi_upr), info = wc)
     expect_lte(attr(p, "B_success"), 10L)
   }
 })
 
-test_that("boot refuses spec weights it cannot resample", {
-  fit <- sauze_fit("replace", "spec")
+test_that("boot refuses a fit whose measurement_sd it cannot resample", {
+  fit <- sauze_fit("replace", "known")
   fit$settings$variance$values <- NULL
-  expect_error(boot_limits(fit, new_stage = 2, settings = method_boot(B = 5)), "variances given")
+  expect_error(boot_limits(fit, new_stage = 2, settings = method_boot(B = 5)), "measurement_sd")
 })
 
 test_that("boot warns when too few resamples converge", {
@@ -176,12 +198,22 @@ test_that("boot warns when too few resamples converge", {
   fit$settings$breakpoint_start <- -100
   expect_warning(
     p <- boot_limits(fit, new_stage = 2, conflev = 0.9, settings = method_boot(B = 3, max_tries_factor = 1)),
-    "only 0 of 3"
+    "0 of the 3"
   )
   expect_equal(attr(p, "B_success"), 0L)
 })
 
 # -- starting breakpoints --------------------------------------------------------
+
+test_that("with measurement_sd, the search recorded is a whole one", {
+  # the rounds start from the breakpoint of the round before, and used to
+  # leave that one start as the record
+  fit <- rc_powerlaw2(Q, H, data = sauze(), combine = "add", measurement_sd = uQ)
+  s <- fit$breakpoint_search
+  expect_equal(nrow(s), 10L)
+  expect_equal(fit$curve_parameters[["k"]], s$k[which.min(s$loss)])
+  expect_null(fit$settings$breakpoint_start)
+})
 
 test_that("by default, starting breakpoints span the search range", {
   d <- two_control()
@@ -212,8 +244,9 @@ test_that("a vector of starting breakpoints is tried in turn", {
 test_that("starts that fail are recorded and passed over", {
   skip_if_not_installed("RBaM")
   d <- RBaM::SauzeGaugings
-  # from starting breakpoints of 1.95 and above this fit used to fail
-  fit <- rc_powerlaw2(Q, H, data = d, variance = var_spec(sd = d$uQ),
+  # from starting breakpoints of 1.95 and above this fit used to fail: the
+  # fit with variances held, which each round of a `measurement_sd` fit is
+  fit <- rc_powerlaw2(Q, H, data = d, variance = var_fixed(d$uQ^2),
                      breakpoint_range = c(1.5, 2.5))
   expect_true(anyNA(fit$breakpoint_search$k))
   expect_equal(fit$curve_parameters[["k"]], 1.62, tolerance = 0.01)

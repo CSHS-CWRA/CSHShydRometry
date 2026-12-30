@@ -11,22 +11,22 @@ A tibble with 459 rows and 18 columns:
 UTC-8).}
 \item{activity}{\code{"stage"} for a stage reading, or \code{"discharge"} for a
 discharge measurement.}
-\item{stage}{Stage, in meters: the gauge height for a stage reading,
+\item{stage}{Stage, in metres: the gauge height for a stage reading,
 or the mean gauge height over a discharge measurement.}
-\item{discharge}{Discharge, in cubic meters per second.}
+\item{discharge}{Discharge, in cubic metres per second.}
 \item{uncertainty_pct}{Reported uncertainty of the discharge, as a
 percentage of it at two standard deviations.}
 \item{rating_table}{The Water Survey's rating table in force, such as
 \code{"11"}.}
-\item{shift}{Shift applied to the base rating curve, in meters.}
+\item{shift}{Shift applied to the base rating curve, in metres.}
 \item{deviation_base, deviation_shifted}{Departure of the measured
 discharge from the base and the shifted rating curve, as a fraction.}
 \item{control_condition, control_remarks}{The control and measurement
 conditions, as recorded.}
 \item{remarks}{Remarks on the visit, as recorded.}
-\item{width}{Channel width, in meters.}
-\item{area}{Cross-sectional area, in square meters.}
-\item{velocity}{Mean velocity, in meters per second.}
+\item{width}{Channel width, in metres.}
+\item{area}{Cross-sectional area, in square metres.}
+\item{velocity}{Mean velocity, in metres per second.}
 \item{air_temp, water_temp}{Air and water temperature, in degrees
 Celsius.}
 \item{approval}{\code{"final"}, or \code{"provisional"} where the Water Survey

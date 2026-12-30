@@ -86,8 +86,14 @@ and \code{b} themselves.}
 \item{width}{The width of the weir's crest or of the channel, in
 metres. For a parabolic section, its width at \code{height}.}
 
-\item{discharge_coef}{The discharge coefficient of the weir or orifice.
-The default is BaRatin's.}
+\item{discharge_coef}{The discharge coefficient of the weir or orifice,
+as BaRatin defines it: the number that multiplies \verb{sqrt(2 g)} and the
+dimensions in the table above. For a weir that is not the coefficient
+\code{Cd} of most textbooks, whose formulas carry a further constant: it
+is \verb{(2/3) Cd} for a rectangular weir and \verb{(8/15) Cd} for a V-notch,
+and the parabolic weir's holds its formula's constant in the same
+way. A textbook \code{Cd} of 0.6 for a rectangular weir is 0.4 here. For
+an orifice the two are the same. The defaults are BaRatin's.}
 
 \item{height}{For a parabolic section, the height above its lowest
 point at which \code{width} is measured, in metres.}
@@ -127,7 +133,7 @@ known of a control into priors for its segment, to be given to
 as \code{control_lower} and \code{control_upper}. The formulas, and the default
 values of the exponents and discharge coefficients, are those of
 BaRatin's documentation
-(\url{https://baratin-tools.github.io/en/doc/topics/hydraulic-controls});
+(\url{https://baratin-tools.github.io/en/doc/topics/hydraulic-controls/});
 the method is that of Le Coz et al. (2014).
 }
 \details{

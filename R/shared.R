@@ -106,7 +106,7 @@ fit_keeping_dates <- function(fitter, args) {
   date <- check_dates(args$date, length(args$discharge), "date")
   kept <- !Reduce(
     `|`,
-    missing_values(args$discharge, args$stage, args$variance)
+    missing_values(args$discharge, args$stage, args$measurement_sd)
   )
   args$date <- NULL
   args$data <- NULL
@@ -119,13 +119,13 @@ fit_keeping_dates <- function(fitter, args) {
 
 
 # Where each of a gauging's values is missing: its discharge, its stage
-# and, under var_spec(), its variance. A list of logical vectors.
-missing_values <- function(discharge, stage, variance) {
+# and its measurement uncertainty, where each gauging has its own. A list
+# of logical vectors.
+missing_values <- function(discharge, stage, measurement_sd) {
   out <- list(discharge = is.na(discharge), stage = is.na(stage))
-  values <- if (inherits(variance, "rc_variance")) variance$values
-  # values of another length are an error where the variance is resolved
-  if (length(values) == length(discharge)) {
-    out[["the values of `var_spec()`"]] <- is.na(values)
+  # one value for every gauging, or of a wrong length, is checked elsewhere
+  if (length(measurement_sd) == length(discharge)) {
+    out[["`measurement_sd`"]] <- is.na(measurement_sd)
   }
   out
 }
@@ -137,12 +137,13 @@ missing_values <- function(discharge, stage, variance) {
 #' `na_action = "drop"` is left out, with a message saying how many.
 #'
 #' @param discharge,stage Vectors of equal length.
-#' @param variance The `variance` argument as given, or `NULL`.
+#' @param measurement_sd The standard deviation of each measured discharge,
+#'   or `NULL`.
 #' @param na_action `"error"` or `"drop"`.
 #' @return A logical vector: which gaugings to keep.
 #' @noRd
-usable_gaugings <- function(discharge, stage, variance, na_action) {
-  missing <- missing_values(discharge, stage, variance)
+usable_gaugings <- function(discharge, stage, measurement_sd, na_action) {
+  missing <- missing_values(discharge, stage, measurement_sd)
   keep <- !Reduce(`|`, missing)
   if (all(keep)) {
     return(keep)
@@ -266,6 +267,82 @@ check_enough_gaugings <- function(n, n_par) {
 }
 
 
+#' Fit a power law, from a second starting offset if the first fails
+#'
+#' `nls()` needs a starting value for the offset, and can fail from a poor
+#' one. The usual start is a tenth of the gauged range below the lowest
+#' gauging. If the fit fails from there, it is tried once more from the
+#' offset that suits the gaugings best on the log-log scale, where the
+#' other two parameters are a straight line's. A fit that succeeds from
+#' the usual start is not affected. If it fails again, the error says
+#' what the gaugings show and what to do about it.
+#'
+#' @param fit_from Function of a starting offset, returning a fit.
+#' @param discharge,stage The gaugings with flow.
+#' @param offset The offset, if given: the only "start" there is.
+#' @return What `fit_from()` returns.
+#' @noRd
+fit_from_offsets <- function(fit_from, discharge, stage, offset) {
+  low <- min(stage)
+  span <- diff(range(stage))
+  first <- if (is.null(offset)) low - 0.1 * span else offset
+  fit <- tryCatch(fit_from(first), error = function(e) e)
+  if (!inherits(fit, "error")) {
+    return(fit)
+  }
+  advice <- paste0(
+    "Check the gaugings with `plot(stage ~ discharge)`. With few of ",
+    "them, or scatter that is large beside the range they cover, a power ",
+    "law may ask too much: `rc_powerlaw_log()` and `rc_poly()` are other ",
+    "curves to try."
+  )
+  if (!is.null(offset)) {
+    stop(
+      "The power law could not be fitted with the offset at ",
+      format(offset), ". ", advice, " (nls() said: ",
+      conditionMessage(fit), ")",
+      call. = FALSE
+    )
+  }
+  # ponytail: a grid of 40 offsets, from a thousandth of the gauged range
+  # below the lowest gauging to ten times it; search between grid points
+  # if a fit is ever found to need it.
+  depth <- span * 10^seq(-3, 1, length.out = 40)
+  rss <- vapply(
+    depth,
+    function(d) {
+      sum(stats::residuals(stats::lm(log(discharge) ~ log(stage - low + d)))^2)
+    },
+    numeric(1)
+  )
+  best <- which.min(rss)
+  again <- tryCatch(fit_from(low - depth[best]), error = function(e) e)
+  if (!inherits(again, "error")) {
+    return(again)
+  }
+  shows <- if (best == length(depth)) {
+    paste0(
+      "they are fitted better the lower the offset is put, so they do ",
+      "not say where the flow would stop. "
+    )
+  } else if (best == 1) {
+    paste0(
+      "they put the offset at the lowest gauged stage, ", format(low),
+      ", where the curve cannot be fitted. "
+    )
+  } else {
+    ""
+  }
+  stop(
+    "The power law could not be fitted to these gaugings: ", shows,
+    "If the stage of zero flow is known, say from a survey of the ",
+    "control, give it as `offset`, which leaves less to estimate. ",
+    advice, " (nls() said: ", conditionMessage(fit), ")",
+    call. = FALSE
+  )
+}
+
+
 # Dates or date-times, one per gauging; returned unchanged.
 check_dates <- function(date, n, name) {
   if (!inherits(date, c("Date", "POSIXct")) || length(date) != n) {
@@ -339,7 +416,7 @@ reweight_in_rounds <- function(fit_fun, yp, start, tol, maxiter) {
 
 #' The loss a fit minimises, for comparing fits from different starts
 #'
-#' With fixed weights (`var_const()`, `var_spec()`), the weighted residual sum
+#' With fixed weights (`var_const()`, or variances that are known), the weighted residual sum
 #' of squares. Under `var_prop()`, the reweighting does not minimise a
 #' weighted sum of squares: it settles where the Gamma quasi-likelihood
 #' (Wedderburn, 1974) is maximised, so the loss is its negative,
@@ -367,15 +444,21 @@ fit_loss <- function(discharge, mu, w, variance_type) {
 #' offset has no flow: the curve is flat at zero there, so its confidence
 #' limits are zero too, and a gauging scatters about zero as the variance
 #' scheme says. Every row is marked as within the gauged stages or not.
+#' The measurement uncertainty of a new gauging is added last, to whatever
+#' the fit gave.
 #'
 #' @param object The fit.
 #' @param new_stage The stages asked for, or `NULL` for the fit's own grid.
-#' @param conflev,predlev,pred_sd As given to `predict()`.
+#' @param conflev,predlev As given to `predict()`.
+#' @param pred_sd Whether to add the `pred_sd` column: `include_pred_sd`
+#'   of `predict()`.
 #' @param dry Whether stages at or below the offset are filled in here.
 #'   `FALSE` where `compute` deals with them itself: the bootstrap and the
 #'   Bayesian fits, whose resamples and draws each have their own offset.
 #' @param compute A function of the stages that are left, returning their
 #'   rows.
+#' @param new_measurement_sd As given to `predict()`: one standard
+#'   deviation, or one for each stage.
 #' @return A tibble: `stage`, `fit`, the columns asked for, and
 #'   `extrapolated`.
 #' @noRd
@@ -386,15 +469,34 @@ predict_rows <- function(
   predlev,
   pred_sd,
   dry,
-  compute
+  compute,
+  new_measurement_sd = 0
 ) {
+  check_level(conflev, "conflev")
+  check_level(predlev, "predlev")
+  checkmate::assert_numeric(
+    new_measurement_sd,
+    lower = 0,
+    finite = TRUE,
+    min.len = 1L
+  )
+  if (!length(new_measurement_sd) %in% c(1L, length(new_stage))) {
+    stop(
+      "`new_measurement_sd` must be one standard deviation, or one for ",
+      "each stage in `new_stage`.",
+      call. = FALSE
+    )
+  }
   gauged <- range(object$gaugings$stage)
+  rows <- function(stage, m) {
+    add_measurement(compute(stage), object, m, predlev, pred_sd)
+  }
   finish <- function(out) {
     out$extrapolated <- out$stage < gauged[1] | out$stage > gauged[2]
     out
   }
   if (is.null(new_stage)) {
-    return(finish(compute(NULL)))
+    return(finish(rows(NULL, new_measurement_sd)))
   }
   # NA stages are allowed; Inf is an error
   checkmate::assert_numeric(
@@ -403,10 +505,11 @@ predict_rows <- function(
     finite = TRUE,
     any.missing = TRUE
   )
+  m <- rep_len(new_measurement_sd, length(new_stage))
   dry <- dry & !is.na(new_stage) & new_stage <= offset_of(object)
   ask <- !is.na(new_stage) & !dry
   if (all(ask)) {
-    return(finish(compute(new_stage)))
+    return(finish(rows(new_stage, m)))
   }
   columns <- c(
     "fit",
@@ -417,19 +520,21 @@ predict_rows <- function(
   out <- tibble::tibble(stage = new_stage)
   out[columns] <- NA_real_
   if (any(ask)) {
-    computed <- compute(new_stage[ask])
+    computed <- rows(new_stage[ask], m[ask])
     out[ask, columns] <- computed[columns]
     # the bootstrap reports how many resamples fitted
     attr(out, "B_success") <- attr(computed, "B_success")
   }
   if (any(dry)) {
     out[dry, columns] <- 0
-    # a fit on the log scale scatters in proportion to the flow
+    # a fit on the log scale scatters in proportion to the flow; either
+    # way, the gauging's own measurement error is added
     sd0 <- if (inherits(object, "rc_powerlaw_log")) {
       0
     } else {
       scatter_sd(object, 0)
     }
+    sd0 <- sqrt(sd0^2 + m[dry]^2)
     if (!is.null(predlev)) {
       half <- stats::qt(1 - (1 - predlev) / 2, residual_df(object)) * sd0
       out$pi_lwr[dry] <- -half
@@ -440,6 +545,104 @@ predict_rows <- function(
     }
   }
   finish(out)
+}
+
+
+#' Add a new gauging's measurement uncertainty to a prediction
+#'
+#' The prediction limits and `pred_sd` a fit gives are for the scatter its
+#' variance scheme describes. A gauging measured with standard deviation
+#' `m` scatters by that much more, independently, so the variances add.
+#'
+#' For a least-squares fit the limits are the curve plus or minus a t
+#' quantile times a standard deviation, on the scale the model is fitted
+#' on, so that standard deviation is read back from them and widened. For
+#' a Bayesian fit they are quantiles of the posterior predictive
+#' distribution, found again with each draw's scatter widened.
+#'
+#' @param out Rows from a fit's `predict()` method.
+#' @param object The fit.
+#' @param m The standard deviations to add: one, or one for each row.
+#' @param predlev,pred_sd As in `predict_rows()`.
+#' @return `out`, with `pi_lwr`, `pi_upr` and `pred_sd` widened.
+#' @noRd
+add_measurement <- function(out, object, m, predlev, pred_sd) {
+  if (!anyNA(m) && all(m == 0)) {
+    return(out)
+  }
+  m <- rep_len(m, nrow(out))
+  if (pred_sd) {
+    out$pred_sd <- sqrt(out$pred_sd^2 + m^2)
+  }
+  if (is.null(predlev)) {
+    return(out)
+  }
+  if (inherits(object, "rc_bayes")) {
+    limits <- bayes_prediction_limits(object, out$stage, predlev, m)
+    out$pi_lwr <- limits$lwr
+    out$pi_upr <- limits$upr
+    return(out)
+  }
+  quantile <- stats::qt((1 + predlev) / 2, df = residual_df(object))
+  half <- quantile * sqrt(((out$pi_upr - out$fit) / quantile)^2 + m^2)
+  lwr <- out$fit - half
+  upr <- out$fit + half
+  if (inherits(object, "rc_powerlaw_log")) {
+    # ponytail: a lognormal gauging plus a normal measurement error has no
+    # simple quantile. Where there is flow, the error is taken to the log
+    # scale to first order, as `m / fit`; good while it is a small part
+    # of the flow.
+    flow <- !is.na(out$fit) & out$fit > 0
+    sd_log <- sqrt(
+      (log(out$pi_upr / out$fit) / quantile)^2 + (m / out$fit)^2
+    )
+    lwr[flow] <- (out$fit * exp(-quantile * sd_log))[flow]
+    upr[flow] <- (out$fit * exp(quantile * sd_log))[flow]
+  }
+  out$pi_lwr <- lwr
+  out$pi_upr <- upr
+  out
+}
+
+
+# A level for limits: one number between 0 and 1, or NULL for no limits.
+check_level <- function(level, name) {
+  if (is.null(level) || checkmate::test_number(level, lower = 0, upper = 1)) {
+    return(invisible())
+  }
+  percent <- checkmate::test_number(level, lower = 1, upper = 100)
+  stop(
+    "`", name, "` must be one number between 0 and 1, such as 0.95 for ",
+    "95% limits",
+    if (percent) paste0(": for ", level, "% limits, give ", level / 100),
+    ".",
+    call. = FALSE
+  )
+}
+
+
+# The fitting functions take the discharge first and the data frame by
+# name. A data frame given first, as a pipe gives it, is an easy slip, and
+# the errors it otherwise leads to do not name it. `discharge` is the
+# first argument, captured with rlang::enquo().
+check_data_not_first <- function(discharge, fitter) {
+  first <- tryCatch(rlang::eval_tidy(discharge), error = function(e) NULL)
+  if (is.data.frame(first)) {
+    stop(
+      "The first argument is a data frame, where the discharge goes. ",
+      "Give the data frame by name, after the discharge and the stage: `",
+      fitter, "(discharge, stage, data = gaugings)`.",
+      call. = FALSE
+    )
+  }
+}
+
+
+# The value of an argument about new gaugings, which may use the columns
+# of `new_data`. `quo` is the argument, captured with rlang::enquo().
+in_new_data <- function(quo, new_data) {
+  checkmate::assert_data_frame(new_data, null.ok = TRUE)
+  rlang::eval_tidy(quo, new_data)
 }
 
 

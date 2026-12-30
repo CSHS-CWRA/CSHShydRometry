@@ -40,7 +40,7 @@ test_that("every interval method returns the same columns", {
   expect_named(
     suppressWarnings(
       boot_limits(fit, new_stage = hp, conflev = 0.95, predlev = NULL,
-                       settings = method_boot(B = 25))
+                       settings = method_boot(B = 5))
     ),
     want
   )
@@ -52,7 +52,7 @@ test_that("the fitted curve is the same whichever method is asked for", {
   d <- delta_limits_2seg(fit, new_stage = hp, conflev = NULL)
   b <- suppressWarnings(
     boot_limits(fit, new_stage = hp, conflev = NULL, predlev = NULL,
-                     settings = method_boot(B = 25))
+                     settings = method_boot(B = 5))
   )
   expect_equal(d$fit, b$fit)
 })

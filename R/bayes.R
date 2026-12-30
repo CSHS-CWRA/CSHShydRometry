@@ -10,7 +10,9 @@
 #' river's hydraulic controls goes in as priors, and the gaugings update
 #' them. This is the BaRatin method (Le Coz et al., 2014). Where gaugings
 #' are few, or the curve must reach beyond them, the priors carry
-#' information that a least-squares fit has no way to use.
+#' information that a least-squares fit has no way to use. A fit can be
+#' made with as few as two gaugings; the fewer there are, the more the
+#' curve is the priors'.
 #'
 #' @section Software needed:
 #' The posterior is sampled by BaM, a separate program, run through the
@@ -35,12 +37,12 @@
 #'
 #' @section The scatter:
 #' `variance` takes [var_const()], [var_prop()] or [var_linear()] for
-#' scatter that is estimated, and the sum of [var_spec()] and one of
-#' them where the gaugings come with uncertainties of their own, such as
-#' `var_spec(sd = uncertainty_sd) + var_linear()`, which is BaRatin's usual
-#' error model. The uncertainties given to `var_spec()` are taken as
-#' they are, not as relative. [var_power()] is not available, nor is
-#' [var_spec()] alone.
+#' scatter that is estimated; [var_power()] is not available. Where the
+#' gaugings come with uncertainties of their own, give them as
+#' `measurement_sd`, and the scheme describes the scatter beyond them:
+#' `measurement_sd = uncertainty_sd` with `variance = var_linear()` is
+#' BaRatin's usual error model. See "Measurement uncertainty" in
+#' [variance].
 #'
 #' The scatter's parameters are named for the standard deviation they
 #' give a gauging: `sd` under [var_const()]; `scale` under [var_prop()],
@@ -95,7 +97,7 @@
 #' [rc_powerlaw()]. Under [var_prop()] there is none, so the gauging is
 #' exact: the draws keep the lowest offset at or above its stage, and a
 #' gauging with flow at or below that stage is an error. Under
-#' [var_const()] and [var_linear()], and where [var_spec()] gives the
+#' [var_const()] and [var_linear()], and where `measurement_sd` gives the
 #' gauging an uncertainty, it is a gauging like any other. Under
 #' [var_linear()], one that the curve fits is taken as a sign that there
 #' is little scatter at no flow, and draws `intercept` towards zero.
@@ -127,8 +129,8 @@
 #'   The draws are the same either way.
 #' @param combine How the two segments combine above the breakpoint:
 #'   `"replace"` (the default) or `"growing"`. See "The curve".
-#' @param variance How the variance of the gaugings about the curve is
-#'   modelled. The default, `var_prop()`, is a standard deviation
+#' @param variance How the gaugings scatter about the curve, beyond any
+#'   `measurement_sd`. The default, `var_prop()`, is a standard deviation
 #'   proportional to the flow. See "The scatter".
 #' @return An object of class `c("rc_powerlaw_bayes", "rc_bayes",
 #'   "rating_curve")` or `c("rc_powerlaw2_bayes", "rc_bayes",
@@ -158,7 +160,9 @@
 #' @seealso [priors] and [controls] for the priors; [plot_trace()] to
 #'   look at the sampling; [predict()][predict.rating_curve] for discharge
 #'   at given stages, with credible and prediction limits.
-#' @examplesIf CSHShydRometry:::bam_available()
+#' @examples
+#' # Not run: this needs BaM, which `install_bam()` installs.
+#' \dontrun{
 #' sauze <- sauze()
 #'
 #' # Suppose a riffle about 28 m wide controls low flows, and the main
@@ -178,7 +182,8 @@
 #'   discharge,
 #'   stage,
 #'   data = sauze,
-#'   variance = var_spec(sd = sauze$uncertainty_sd) + var_linear(),
+#'   measurement_sd = uncertainty_sd,
+#'   variance = var_linear(),
 #'   control_lower = riffle,
 #'   control_upper = channel
 #' )
@@ -188,6 +193,7 @@
 #' # whether the sampler settled: the fit warns if not
 #' fit$diagnostics
 #' plot_trace(fit)
+#' }
 #' @export
 rc_powerlaw_bayes <- function(
   discharge,
@@ -196,11 +202,13 @@ rc_powerlaw_bayes <- function(
   data = NULL,
   date = NULL,
   na_action = c("error", "drop"),
+  measurement_sd = 0,
   variance = var_prop(),
   control,
   n_draws = 250,
   progress = rlang::is_interactive()
 ) {
+  check_data_not_first(rlang::enquo(discharge), "rc_powerlaw_bayes")
   rlang::check_dots_empty()
   checkmate::assert_data_frame(data, null.ok = TRUE)
   if (missing(control)) {
@@ -210,6 +218,7 @@ rc_powerlaw_bayes <- function(
   rlang::check_required(stage)
   discharge <- rlang::eval_tidy(rlang::enquo(discharge), data)
   stage <- rlang::eval_tidy(rlang::enquo(stage), data)
+  measurement_sd <- rlang::eval_tidy(rlang::enquo(measurement_sd), data)
   date <- rlang::eval_tidy(rlang::enquo(date), data)
   if (!is.null(date)) {
     return(fit_keeping_dates(rc_powerlaw_bayes, as.list(environment())))
@@ -217,6 +226,7 @@ rc_powerlaw_bayes <- function(
   bayes_fit(
     discharge,
     stage,
+    measurement_sd = measurement_sd,
     controls = list(control = control),
     variance = variance,
     combine = NULL,
@@ -237,6 +247,7 @@ rc_powerlaw2_bayes <- function(
   data = NULL,
   date = NULL,
   na_action = c("error", "drop"),
+  measurement_sd = 0,
   combine = c("replace", "growing"),
   variance = var_prop(),
   control_lower,
@@ -244,6 +255,7 @@ rc_powerlaw2_bayes <- function(
   n_draws = 250,
   progress = rlang::is_interactive()
 ) {
+  check_data_not_first(rlang::enquo(discharge), "rc_powerlaw2_bayes")
   rlang::check_dots_empty()
   checkmate::assert_data_frame(data, null.ok = TRUE)
   if (identical(combine, "add")) {
@@ -276,6 +288,7 @@ rc_powerlaw2_bayes <- function(
   rlang::check_required(stage)
   discharge <- rlang::eval_tidy(rlang::enquo(discharge), data)
   stage <- rlang::eval_tidy(rlang::enquo(stage), data)
+  measurement_sd <- rlang::eval_tidy(rlang::enquo(measurement_sd), data)
   date <- rlang::eval_tidy(rlang::enquo(date), data)
   if (!is.null(date)) {
     return(fit_keeping_dates(rc_powerlaw2_bayes, as.list(environment())))
@@ -283,6 +296,7 @@ rc_powerlaw2_bayes <- function(
   bayes_fit(
     discharge,
     stage,
+    measurement_sd = measurement_sd,
     controls = list(
       control_lower = control_lower,
       control_upper = control_upper
@@ -320,8 +334,14 @@ need_control <- function(arg) {
 #' The download is done by `RBaM::downloadBaM()`, from BaM's releases on
 #' GitHub, and RBaM is told where the program is.
 #'
-#' @return The path to the BaM program, invisibly.
+#' `bam_available()` says whether Bayesian fits can run here: whether
+#' the RBaM package is installed and BaM has been found. Use it to skip
+#' code that needs them, as the examples of [rc_powerlaw_bayes()] do.
+#'
+#' @return `install_bam()`: the path to the BaM program, invisibly.
+#'   `bam_available()`: `TRUE` or `FALSE`.
 #' @examples
+#' bam_available()
 #' \dontrun{
 #' install_bam()
 #' }
@@ -348,11 +368,10 @@ install_bam <- function() {
 # The BaM program: the copy RBaM has on record, else our own. `NULL` if
 # neither is there.
 bam_path <- function() {
+  # RBaM::setPathToBaM() records its folder in this file
+  record <- file.path(tools::R_user_dir("RBaM", "config"), "pathToBaM.txt")
   folders <- c(
-    # RBaM keeps its folder in its own namespace, unexported
-    if (requireNamespace("RBaM", quietly = TRUE)) {
-      get0(".BAM_PATH", envir = asNamespace("RBaM"), inherits = FALSE)
-    },
+    if (file.exists(record)) readLines(record, n = 1L, warn = FALSE),
     tools::R_user_dir("CSHShydRometry", "data")
   )
   exe <- file.path(path.expand(rep(folders, each = 2)), c("BaM", "BaM.exe"))
@@ -361,7 +380,8 @@ bam_path <- function() {
 }
 
 
-# Whether Bayesian fits can run, for examples and tests.
+#' @rdname install_bam
+#' @export
 bam_available <- function() {
   requireNamespace("RBaM", quietly = TRUE) && !is.null(bam_path())
 }
@@ -369,7 +389,8 @@ bam_available <- function() {
 
 #' The fit behind both Bayesian fitting functions
 #'
-#' @param discharge,stage The gaugings, evaluated.
+#' @param discharge,stage,measurement_sd The gaugings and their
+#'   measurement uncertainties, evaluated.
 #' @param controls The hydraulic controls: one, or the lower and upper.
 #' @param variance As given.
 #' @param combine `NULL` for one segment, or how two combine.
@@ -380,6 +401,7 @@ bam_available <- function() {
 bayes_fit <- function(
   discharge,
   stage,
+  measurement_sd,
   controls,
   variance,
   combine,
@@ -392,27 +414,23 @@ bayes_fit <- function(
   checkmate::assert_flag(progress)
   checkmate::assert_numeric(discharge, min.len = 1L)
   checkmate::assert_numeric(stage, len = length(discharge))
-  if (inherits(variance, "rc_variance") &&
-    variance$type %in% c("power", "spec")) {
+  if (inherits(variance, "rc_variance") && variance$type == "power") {
     stop(
-      if (variance$type == "power") {
-        "`var_power()` is not available in a Bayesian fit. "
-      } else {
-        paste0(
-          "`var_spec()` alone is not available in a Bayesian fit: add the ",
-          "scatter to estimate beside it, as in ",
-          "`var_spec(sd = ) + var_linear()`. "
-        )
-      },
-      "Use `var_const()`, `var_prop()` or `var_linear()`, alone or added ",
-      "to `var_spec()`.",
+      "`var_power()` is not available in a Bayesian fit. Use ",
+      "`var_const()`, `var_prop()` or `var_linear()`.",
       call. = FALSE
     )
   }
   given <- variance
-  keep <- usable_gaugings(discharge, stage, variance, na_action)
+  measurement_sd <- check_measurement_sd(measurement_sd, length(discharge))
+  keep <- usable_gaugings(discharge, stage, measurement_sd, na_action)
   check_discharge(discharge[keep])
-  variance <- resolve_variance(variance, keep = keep, fitter = fitter)
+  variance <- resolve_variance(
+    variance,
+    keep = keep,
+    fitter = fitter,
+    measurement_sd = measurement_sd
+  )
   qh <- drop_incomplete(discharge[keep], stage[keep])
   if (variance$type == "prop" && any(qh$discharge == 0)) {
     # exact, as in the least-squares fits: the likelihood sees to the
@@ -420,8 +438,15 @@ bayes_fit <- function(
     no_flow_bound(qh$discharge, qh$stage)
   }
   two <- !is.null(combine)
-  if (nrow(qh) < if (two) 7 else 4) {
-    stop("Too few gaugings to fit this curve.", call. = FALSE)
+  if (nrow(qh) < 2) {
+    # priors can stand in for gaugings in the curve, but the scatter's are
+    # flat: one gauging says nothing of how gaugings scatter
+    stop(
+      "A Bayesian fit needs at least 2 gaugings, to say anything of how ",
+      "they scatter: there ", if (nrow(qh) == 1) "is " else "are ",
+      nrow(qh), ".",
+      call. = FALSE
+    )
   }
   names <- if (two) c("a1", "b1", "c1", "a2", "b2", "k") else c("a", "b", "c")
   shape <- scatter_shape(variance)
@@ -440,7 +465,7 @@ bayes_fit <- function(
   known <- if (variance$type == "sum") variance$values
   bam_draws <- run_bam(
     qh,
-    discharge_sd = if (!is.null(known)) sqrt(known),
+    measurement_sd = if (!is.null(known)) sqrt(known),
     priors = stats::setNames(priors_used[to_bam], names(to_bam)),
     start = stats::setNames(start[to_bam], names(to_bam)),
     control_matrix = if (!two) {
@@ -512,7 +537,9 @@ bayes_fit <- function(
   object <- structure(
     list(
       call = sys.call(-1),
-      gaugings = tibble::as_tibble(qh),
+      gaugings = tibble::as_tibble(
+        c(qh, if (!is.null(known)) list(measurement_sd = sqrt(known)))
+      ),
       curve_parameters = pars,
       settings = list(
         controls = controls,
@@ -640,7 +667,7 @@ least_squares_start <- function(qh, combine) {
 #' results.
 #'
 #' @param qh The gaugings.
-#' @param discharge_sd Their standard uncertainties, or `NULL`.
+#' @param measurement_sd Their standard uncertainties, or `NULL`.
 #' @param priors,start Priors and starting values, named in BaM's terms
 #'   and in its order.
 #' @param control_matrix BaRatin's matrix of controls by stage range.
@@ -652,7 +679,7 @@ least_squares_start <- function(qh, combine) {
 #' @noRd
 run_bam <- function(
   qh,
-  discharge_sd,
+  measurement_sd,
   priors,
   start,
   control_matrix,
@@ -764,7 +791,7 @@ run_bam <- function(
       data = RBaM::dataset(
         X = data.frame(H = qh$stage),
         Y = data.frame(Q = qh$discharge),
-        Yu = if (!is.null(discharge_sd)) data.frame(uQ = discharge_sd),
+        Yu = if (!is.null(measurement_sd)) data.frame(uQ = measurement_sd),
         data.dir = folder
       ),
       remnant = list(remnant),
@@ -855,23 +882,31 @@ run_chains <- function(folders, seeds, progress) {
   }
   key <- tempfile()
   writeLines(" ", key)
-  runs <- lapply(seq_along(folders), function(i) {
-    processx::process$new(
-      bam_path(),
-      as.character(arguments(i)),
-      stdin = key,
-      stdout = logs[i],
-      stderr = "2>&1"
-    )
-  })
+  runs <- list()
   # should the fit be interrupted, BaM is not left running
   on.exit(for (run in runs) run$kill(), add = TRUE)
   on.exit(unlink(key), add = TRUE)
-  while (any(vapply(runs, function(run) run$is_alive(), logical(1)))) {
-    if (progress) {
-      utils::setTxtProgressBar(bar, mean(vapply(folders, done, numeric(1))))
+  # all at once, or two at a time where R CMD check limits the cores a
+  # package may use, as CRAN's checks do
+  limited <- !tolower(Sys.getenv("_R_CHECK_LIMIT_CORES_")) %in% c("", "false")
+  at_once <- if (limited) 2L else length(folders)
+  for (first in seq(1L, length(folders), by = at_once)) {
+    batch <- first:min(first + at_once - 1L, length(folders))
+    runs <- c(runs, lapply(batch, function(i) {
+      processx::process$new(
+        bam_path(),
+        as.character(arguments(i)),
+        stdin = key,
+        stdout = logs[i],
+        stderr = "2>&1"
+      )
+    }))
+    while (any(vapply(runs, function(run) run$is_alive(), logical(1)))) {
+      if (progress) {
+        utils::setTxtProgressBar(bar, mean(vapply(folders, done, numeric(1))))
+      }
+      Sys.sleep(0.1)
     }
-    Sys.sleep(0.1)
   }
   if (progress) utils::setTxtProgressBar(bar, 1)
   invisible()
@@ -1058,21 +1093,34 @@ predict.rc_bayes <- function(
   object,
   new_stage = NULL,
   ...,
+  new_data = NULL,
   conflev = NULL,
   predlev = NULL,
-  pred_sd = FALSE
+  include_pred_sd = FALSE,
+  new_measurement_sd = 0
 ) {
+  if ("method" %in% names(match.call(expand.dots = FALSE)$...)) {
+    stop(
+      "A Bayesian fit has no `method` to choose: its limits come from ",
+      "its posterior draws. Leave `method` out.",
+      call. = FALSE
+    )
+  }
   rlang::check_dots_empty()
-  checkmate::assert_flag(pred_sd)
-  checkmate::assert_number(conflev, null.ok = TRUE, lower = 0, upper = 1)
-  checkmate::assert_number(predlev, null.ok = TRUE, lower = 0, upper = 1)
+  checkmate::assert_flag(include_pred_sd)
+  new_stage <- in_new_data(rlang::enquo(new_stage), new_data)
+  new_measurement_sd <- in_new_data(
+    rlang::enquo(new_measurement_sd),
+    new_data
+  )
   predict_rows(
     object,
     new_stage,
     conflev,
     predlev,
-    pred_sd,
+    include_pred_sd,
     dry = FALSE,
+    new_measurement_sd = new_measurement_sd,
     compute = function(new_stage) {
       stage <- if (is.null(new_stage)) stage_grid(object) else new_stage
       checkmate::assert_numeric(stage, min.len = 1L, finite = TRUE)
@@ -1083,7 +1131,7 @@ predict.rc_bayes <- function(
         stage = stage,
         fit = bayes_curve(mode, stage, combine)[1, ]
       )
-      if (is.null(conflev) && is.null(predlev) && !pred_sd) {
+      if (is.null(conflev) && is.null(predlev) && !include_pred_sd) {
         return(out)
       }
       # the curve of every draw, and the scatter each draw gives about it
@@ -1094,22 +1142,48 @@ predict.rc_bayes <- function(
         out$ci_lwr <- limits[1, ]
         out$ci_upr <- limits[2, ]
       }
-      if (!is.null(predlev) || pred_sd) {
+      if (!is.null(predlev)) {
+        limits <- bayes_prediction_limits(object, stage, predlev)
+        out$pi_lwr <- limits$lwr
+        out$pi_upr <- limits$upr
+      }
+      if (include_pred_sd) {
         g <- draw_scatter(draws)
         sd <- g$g1 + g$g2 * abs(mu)
-        if (!is.null(predlev)) {
-          tail <- (1 - predlev) / 2
-          out$pi_lwr <- mixture_quantile(mu, sd, tail)
-          out$pi_upr <- mixture_quantile(mu, sd, 1 - tail)
-        }
-        if (pred_sd) {
-          # of a mixture: the spread of the means, and the mean of the variances
-          out$pred_sd <- sqrt(apply(mu, 2, stats::var) + colMeans(sd^2))
-        }
+        # of a mixture: the spread of the means, and the mean of the variances
+        out$pred_sd <- sqrt(apply(mu, 2, stats::var) + colMeans(sd^2))
       }
       out
     }
   )
+}
+
+
+#' Prediction limits from the posterior draws
+#'
+#' Quantiles of the posterior predictive distribution of a gauging at each
+#' stage: a normal distribution for each draw, about that draw's curve,
+#' with that draw's scatter and the gauging's own measurement error.
+#'
+#' @param object A Bayesian fit.
+#' @param stage Stages.
+#' @param predlev The level.
+#' @param m The measurement standard deviation of a gauging at each stage:
+#'   one, or one for each stage. `NA` gives limits of `NA`.
+#' @return A list of the limits, `lwr` and `upr`.
+#' @noRd
+bayes_prediction_limits <- function(object, stage, predlev, m = 0) {
+  m <- rep_len(m, length(stage))
+  known <- !is.na(m)
+  draws <- object$draws
+  mu <- bayes_curve(draws, stage[known], object$settings$combine)
+  g <- draw_scatter(draws)
+  sd <- sqrt((g$g1 + g$g2 * abs(mu))^2 + rep(m[known]^2, each = nrow(mu)))
+  tail <- (1 - predlev) / 2
+  lwr <- upr <- rep(NA_real_, length(stage))
+  lwr[known] <- mixture_quantile(mu, sd, tail)
+  upr[known] <- mixture_quantile(mu, sd, 1 - tail)
+  list(lwr = lwr, upr = upr)
 }
 
 

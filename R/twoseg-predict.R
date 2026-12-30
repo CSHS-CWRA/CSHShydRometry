@@ -6,23 +6,29 @@ predict.rc_powerlaw2 <- function(
   object,
   new_stage = NULL,
   ...,
+  new_data = NULL,
   conflev = NULL,
   predlev = NULL,
-  pred_sd = FALSE,
+  include_pred_sd = FALSE,
+  new_measurement_sd = 0,
   method = method_delta()
 ) {
   method <- resolve_method(method)
-  checkmate::assert_flag(pred_sd)
-  checkmate::assert_number(conflev, null.ok = TRUE, lower = 0, upper = 1)
-  checkmate::assert_number(predlev, null.ok = TRUE, lower = 0, upper = 1)
+  checkmate::assert_flag(include_pred_sd)
   rlang::check_dots_empty()
+  new_stage <- in_new_data(rlang::enquo(new_stage), new_data)
+  new_measurement_sd <- in_new_data(
+    rlang::enquo(new_measurement_sd),
+    new_data
+  )
   predict_rows(
     object,
     new_stage,
     conflev,
     predlev,
-    pred_sd,
+    include_pred_sd,
     dry = method$name == "delta",
+    new_measurement_sd = new_measurement_sd,
     compute = function(new_stage) {
       if (method$name == "boot") {
         return(boot_limits(
@@ -30,19 +36,25 @@ predict.rc_powerlaw2 <- function(
           new_stage = new_stage,
           conflev = conflev,
           predlev = predlev,
-          pred_sd = pred_sd,
+          pred_sd = include_pred_sd,
           settings = method
         ))
       }
       if (has_scatter(object$settings$variance)) {
-        return(scatter_limits(object, new_stage, conflev, predlev, pred_sd))
+        return(scatter_limits(
+          object,
+          new_stage,
+          conflev,
+          predlev,
+          include_pred_sd
+        ))
       }
       delta_limits_2seg(
         object,
         new_stage = new_stage,
         conflev = conflev,
         predlev = predlev,
-        pred_sd = pred_sd
+        pred_sd = include_pred_sd
       )
     }
   )
@@ -53,8 +65,9 @@ predict.rc_powerlaw2 <- function(
 #'
 #' The `method = "delta"` back end of [predict.rc_powerlaw2()]. It
 #' linearises the curve about the estimates, holding the breakpoint fixed, so
-#' the band jumps at the breakpoint. Under `var_const()` and `var_spec()` it
-#' uses [investr::predFit()]; under `var_prop()`, `nlspw_limits()`.
+#' the band jumps at the breakpoint. Under `var_const()`, and for the
+#' weighted fits behind estimated scatter, it uses [investr::predFit()];
+#' under `var_prop()`, `nlspw_limits()`.
 #'
 #' @param object An `rc_powerlaw2` fit.
 #' @param ... Must be empty.
@@ -80,13 +93,8 @@ delta_limits_2seg <- function(
     finite = TRUE,
     any.missing = TRUE
   )
-  checkmate::assert_number(conflev, null.ok = TRUE, lower = 0, upper = 1)
-  checkmate::assert_number(predlev, null.ok = TRUE, lower = 0, upper = 1)
   predlim <- !is.null(predlev)
   conflim <- !is.null(conflev)
-  if (predlim && object$settings$variance$type == "spec") {
-    message("Note: prediction limits cannot be computed for specified weights")
-  }
   stage_df <- data.frame(stage = stage)
   mod <- object[["model"]]
   wts_code <- object$settings$variance$type
@@ -115,34 +123,26 @@ delta_limits_2seg <- function(
     colnames(ci_mat) <- paste0("ci_", colnames(ci_mat))
     out_df <- cbind(out_df, as.data.frame(ci_mat))
   }
-  # Prediction limits (mean uncertainty + observation scatter). Under "spec"
-  # weights the observation variances are not recoverable, so the columns are
-  # returned as NA rather than dropped -- the caller gets the same shape of
-  # answer whatever the weighting, as the other methods also do.
+  # Prediction limits (mean uncertainty + observation scatter).
   if (predlim) {
-    if (wts_code == "spec") {
-      out_df$pi_lwr <- NA_real_
-      out_df$pi_upr <- NA_real_
+    if (wts_code == "const") {
+      pi_mat <- investr::predFit(
+        mod,
+        newdata = stage_df,
+        interval = "prediction",
+        level = predlev
+      )
     } else {
-      if (wts_code == "const") {
-        pi_mat <- investr::predFit(
-          mod,
-          newdata = stage_df,
-          interval = "prediction",
-          level = predlev
-        )
-      } else {
-        pi_mat <- nlspw_limits(
-          mod,
-          type = "prediction",
-          level = predlev,
-          stage = stage
-        )
-      }
-      pi_mat <- pi_mat[, c("lwr", "upr"), drop = FALSE]
-      colnames(pi_mat) <- paste0("pi_", colnames(pi_mat))
-      out_df <- cbind(out_df, as.data.frame(pi_mat))
+      pi_mat <- nlspw_limits(
+        mod,
+        type = "prediction",
+        level = predlev,
+        stage = stage
+      )
     }
+    pi_mat <- pi_mat[, c("lwr", "upr"), drop = FALSE]
+    colnames(pi_mat) <- paste0("pi_", colnames(pi_mat))
+    out_df <- cbind(out_df, as.data.frame(pi_mat))
   }
   out_df <- tibble::as_tibble(out_df)
   if (pred_sd) {

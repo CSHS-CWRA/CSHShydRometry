@@ -12,6 +12,7 @@ rc_powerlaw_bayes(
   data = NULL,
   date = NULL,
   na_action = c("error", "drop"),
+  measurement_sd = 0,
   variance = var_prop(),
   control,
   n_draws = 250,
@@ -25,6 +26,7 @@ rc_powerlaw2_bayes(
   data = NULL,
   date = NULL,
   na_action = c("error", "drop"),
+  measurement_sd = 0,
   combine = c("replace", "growing"),
   variance = var_prop(),
   control_lower,
@@ -53,13 +55,20 @@ is kept with the gaugings, so that \code{\link[=plot_time]{plot_time()}} can sho
 over time and \link[=plot.rating_curve]{plot()} can colour the gaugings by
 month.}
 
-\item{na_action}{What to do with a gauging whose stage or discharge is
-missing, or whose variance is, under \code{\link[=var_spec]{var_spec()}}: \code{"error"} (the
-default) stops, and says how many there are; \code{"drop"} fits without
-them, and says so in a message.}
+\item{na_action}{What to do with a gauging whose stage, discharge or
+\code{measurement_sd} is missing: \code{"error"} (the default) stops, and says
+how many there are; \code{"drop"} fits without them, and says so in a
+message.}
 
-\item{variance}{How the variance of the gaugings about the curve is
-modelled. The default, \code{var_prop()}, is a standard deviation
+\item{measurement_sd}{<\code{\link[rlang:args_data_masking]{data-masking}}> The
+standard deviation of the measurement error of each gauging's
+discharge, in the units of discharge: one value for every gauging or
+one for each. It may be an expression evaluated in \code{data}, such as a
+column name. With the default, 0, \code{variance} describes all of the
+scatter. See "Measurement uncertainty" in \link{variance}.}
+
+\item{variance}{How the gaugings scatter about the curve, beyond any
+\code{measurement_sd}. The default, \code{var_prop()}, is a standard deviation
 proportional to the flow. See "The scatter".}
 
 \item{control}{The hydraulic control that governs the flow, such as
@@ -117,7 +126,9 @@ the priors, and the sampler's checks.
 river's hydraulic controls goes in as priors, and the gaugings update
 them. This is the BaRatin method (Le Coz et al., 2014). Where gaugings
 are few, or the curve must reach beyond them, the priors carry
-information that a least-squares fit has no way to use.
+information that a least-squares fit has no way to use. A fit can be
+made with as few as two gaugings; the fewer there are, the more the
+curve is the priors'.
 }
 \section{Software needed}{
 
@@ -148,12 +159,12 @@ fit it.
 \section{The scatter}{
 
 \code{variance} takes \code{\link[=var_const]{var_const()}}, \code{\link[=var_prop]{var_prop()}} or \code{\link[=var_linear]{var_linear()}} for
-scatter that is estimated, and the sum of \code{\link[=var_spec]{var_spec()}} and one of
-them where the gaugings come with uncertainties of their own, such as
-\code{var_spec(sd = uncertainty_sd) + var_linear()}, which is BaRatin's usual
-error model. The uncertainties given to \code{var_spec()} are taken as
-they are, not as relative. \code{\link[=var_power]{var_power()}} is not available, nor is
-\code{\link[=var_spec]{var_spec()}} alone.
+scatter that is estimated; \code{\link[=var_power]{var_power()}} is not available. Where the
+gaugings come with uncertainties of their own, give them as
+\code{measurement_sd}, and the scheme describes the scatter beyond them:
+\code{measurement_sd = uncertainty_sd} with \code{variance = var_linear()} is
+BaRatin's usual error model. See "Measurement uncertainty" in
+\link{variance}.
 
 The scatter's parameters are named for the standard deviation they
 give a gauging: \code{sd} under \code{\link[=var_const]{var_const()}}; \code{scale} under \code{\link[=var_prop]{var_prop()}},
@@ -212,14 +223,15 @@ and what it says depends on the scatter at no flow, as in
 \code{\link[=rc_powerlaw]{rc_powerlaw()}}. Under \code{\link[=var_prop]{var_prop()}} there is none, so the gauging is
 exact: the draws keep the lowest offset at or above its stage, and a
 gauging with flow at or below that stage is an error. Under
-\code{\link[=var_const]{var_const()}} and \code{\link[=var_linear]{var_linear()}}, and where \code{\link[=var_spec]{var_spec()}} gives the
+\code{\link[=var_const]{var_const()}} and \code{\link[=var_linear]{var_linear()}}, and where \code{measurement_sd} gives the
 gauging an uncertainty, it is a gauging like any other. Under
 \code{\link[=var_linear]{var_linear()}}, one that the curve fits is taken as a sign that there
 is little scatter at no flow, and draws \code{intercept} towards zero.
 }
 
 \examples{
-\dontshow{if (CSHShydRometry:::bam_available()) withAutoprint(\{ # examplesIf}
+# Not run: this needs BaM, which `install_bam()` installs.
+\dontrun{
 sauze <- sauze()
 
 # Suppose a riffle about 28 m wide controls low flows, and the main
@@ -239,7 +251,8 @@ fit <- rc_powerlaw2_bayes(
   discharge,
   stage,
   data = sauze,
-  variance = var_spec(sd = sauze$uncertainty_sd) + var_linear(),
+  measurement_sd = uncertainty_sd,
+  variance = var_linear(),
   control_lower = riffle,
   control_upper = channel
 )
@@ -249,7 +262,7 @@ predict(fit, c(0, 2, 5), conflev = 0.95, predlev = 0.95)
 # whether the sampler settled: the fit warns if not
 fit$diagnostics
 plot_trace(fit)
-\dontshow{\}) # examplesIf}
+}
 }
 \references{
 Le Coz, J., Renard, B., Bonnifait, L., Branger, F. and

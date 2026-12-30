@@ -13,7 +13,7 @@
 #' as `control_lower` and `control_upper`. The formulas, and the default
 #' values of the exponents and discharge coefficients, are those of
 #' BaRatin's documentation
-#' (<https://baratin-tools.github.io/en/doc/topics/hydraulic-controls>);
+#' (<https://baratin-tools.github.io/en/doc/topics/hydraulic-controls/>);
 #' the method is that of Le Coz et al. (2014).
 #'
 #' **Units.** The formulas take gravity as 9.81 m/s^2, so a control's
@@ -80,8 +80,14 @@
 #'   coefficient between about 10 and 50, which is a Manning's n between
 #'   0.02 and 0.1; see tables such as Chow's (1959). A value that could
 #'   only be the other kind is refused.
-#' @param discharge_coef The discharge coefficient of the weir or orifice.
-#'   The default is BaRatin's.
+#' @param discharge_coef The discharge coefficient of the weir or orifice,
+#'   as BaRatin defines it: the number that multiplies `sqrt(2 g)` and the
+#'   dimensions in the table above. For a weir that is not the coefficient
+#'   `Cd` of most textbooks, whose formulas carry a further constant: it
+#'   is `(2/3) Cd` for a rectangular weir and `(8/15) Cd` for a V-notch,
+#'   and the parabolic weir's holds its formula's constant in the same
+#'   way. A textbook `Cd` of 0.6 for a rectangular weir is 0.4 here. For
+#'   an orifice the two are the same. The defaults are BaRatin's.
 #' @param coefficient,exponent For `control_generic()`, priors for `a`
 #'   and `b` themselves.
 #' @param x A control.
@@ -377,8 +383,8 @@ control_from <- function(
       if (degrees >= 180) {
         stop("`angle` must be below 180 degrees.", call. = FALSE)
       }
-      # no angle in radians is above a full turn
-      if (degrees <= 2 * pi) {
+      # an angle in radians is below a full turn, 6.28
+      if (degrees < 10) {
         warning(
           "`angle` is in degrees, and ", signif(degrees, 3), " degrees is ",
           "a very narrow opening. If it is in radians, multiply it by ",

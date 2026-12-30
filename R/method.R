@@ -45,6 +45,10 @@
 #' @param type What is resampled: `"cases"` (the default), the gaugings;
 #'   or `"parametric"`, discharges drawn from the fitted model. See "What
 #'   is resampled".
+#' @param progress Whether to show a progress bar while the resamples
+#'   are fitted, which can take minutes for a two-segment curve. The
+#'   default shows one in an interactive session, and none in a script or
+#'   a report.
 #' @return An object of class `rc_method`, for the `method` argument of
 #'   [predict()][predict.rating_curve].
 #' @seealso [predict()][predict.rating_curve]
@@ -67,17 +71,20 @@
 method_boot <- function(
   B = 1000,
   max_tries_factor = 3,
-  type = c("cases", "parametric")
+  type = c("cases", "parametric"),
+  progress = rlang::is_interactive()
 ) {
   B <- checkmate::assert_count(B, positive = TRUE, coerce = TRUE)
   checkmate::assert_number(max_tries_factor, lower = 1)
   type <- rlang::arg_match(type)
+  checkmate::assert_flag(progress)
   structure(
     list(
       name = "boot",
       B = B,
       max_tries_factor = max_tries_factor,
-      type = type
+      type = type,
+      progress = progress
     ),
     class = "rc_method"
   )

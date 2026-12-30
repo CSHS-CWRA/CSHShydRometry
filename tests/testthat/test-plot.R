@@ -30,16 +30,21 @@ test_that("plot() draws limits where a level is given", {
   plot(fit, predlev = 0.95)
   wide <- graphics::par("usr")[1:2]
   expect_gt(wide[2], narrow[2])
-  # a fit with specified variances has no prediction limits to draw
+  # prediction limits never hold measurement uncertainty, and say so where
+  # the fit was told its gaugings'
   known <- thompson[!is.na(thompson$uncertainty_pct), ]
-  sd <- known$uncertainty_pct / 100 * known$discharge / 2
-  spec <- rc_powerlaw(
+  measured <- rc_powerlaw(
     discharge,
     stage,
     data = known,
-    variance = var_spec(sd = sd)
+    measurement_sd = uncertainty_pct / 100 * discharge / 2
   )
-  expect_no_error(suppressMessages(plot(spec, predlev = 0.95)))
+  expect_message(
+    plot(measured, predlev = 0.95),
+    "leave out measurement uncertainty"
+  )
+  expect_no_message(plot(measured, conflev = 0.95))
+  expect_no_message(plot(fit, predlev = 0.95))
   expect_error(plot(fit, conflev = 2))
 })
 
@@ -126,14 +131,14 @@ test_that("residual plots say what to look for, by variance scheme", {
     prop = rc_powerlaw(discharge, stage, data = thompson, variance = "prop"),
     log = rc_powerlaw_log(discharge, stage, data = thompson),
     loess = rc_loess(discharge, stage, data = thompson, variance = "const"),
-    spec = rc_powerlaw(
+    known = rc_powerlaw(
       discharge,
       stage,
       data = thompson,
-      variance = var_spec(sd = thompson$discharge)
+      measurement_sd = 0.05 * discharge
     )
   )
-  hints <- sapply(fits, \(fit) {
+  hints <- sapply(fits, function(fit) {
     sapply(c("scaled", "difference", "percent"), residual_hint, x = fit)
   })
   expect_true(all(grepl("supports your variance model", hints["scaled", ])))
@@ -141,7 +146,7 @@ test_that("residual plots say what to look for, by variance scheme", {
   expect_match(hints["difference", "loess"], "suggests a non-constant")
   expect_match(hints["difference", "prop"], "megaphone shape is expected")
   expect_match(hints["difference", "log"], "megaphone shape is expected")
-  expect_match(hints["difference", "spec"], "variances you gave")
+  expect_match(hints["difference", "known"], "uncertainties you gave")
   expect_match(hints["percent", "prop"], "is expected")
   expect_match(hints["percent", "log"], "is expected")
   expect_match(hints["percent", "const"], "suggests a proportional")
@@ -183,8 +188,43 @@ test_that("plot_time() draws residuals over time, coloured or not", {
   expect_error(plot_time(fit, what = "curve"))
   expect_error(plot_time(fit, colour_by = "year"))
   undated <- rc_powerlaw(discharge, stage, data = thompson)
-  expect_error(plot_time(undated), "no dates") |>
-    expect_no_warning()
+  expect_no_warning(expect_error(plot_time(undated), "no dates"))
+})
+
+test_that("new gaugings can be columns of new_data, with their uncertainty", {
+  pdf(NULL)
+  on.exit(dev.off())
+  fit <- rc_powerlaw(discharge, stage, data = thompson, date = date)
+  new <- tibble::tibble(
+    h = c(2, 6),
+    q = c(600, 2300),
+    u = c(30, 100),
+    when = as.Date(c("2025-02-20", "2025-07-03"))
+  )
+  for (what in c("curve", "scaled", "percent")) {
+    expect_no_error(
+      plot(
+        fit,
+        what = what,
+        new_data = new,
+        new_stage = h,
+        new_discharge = q,
+        new_measurement_sd = u
+      )
+    )
+  }
+  expect_no_error(
+    plot_time(
+      fit,
+      new_data = new,
+      new_stage = h,
+      new_discharge = q,
+      new_date = when,
+      new_measurement_sd = u
+    )
+  )
+  expect_error(plot(fit, new_data = new, new_stage = h), "given together")
+  expect_error(plot(fit, new_stage = h, new_discharge = q))
 })
 
 test_that("plot() colours the gaugings by month", {
@@ -194,8 +234,9 @@ test_that("plot() colours the gaugings by month", {
   expect_no_error(plot(fit, colour_by = "half-month", conflev = 0.95))
   expect_no_error(plot(fit, what = "percent", colour_by = "month"))
   undated <- rc_powerlaw(discharge, stage, data = thompson)
-  expect_error(plot(undated, colour_by = "month"), "no dates") |>
-    expect_no_warning()
+  expect_no_warning(
+    expect_error(plot(undated, colour_by = "month"), "no dates")
+  )
 })
 
 test_that("month and half-month give the fill and the ring", {

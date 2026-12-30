@@ -2,17 +2,16 @@ Type: Package
 Package: CSHShydRometry
 Title: Statistical Methods for Rating Curves
 Version: 0.0.1.9000
-Date: 2026-10-01
 Authors@R: c(
     person("Vincenzo", "Coia",
            email = "vincenzo.coia@gmail.com",
-           role = c("aut", "cre")),
+           role = c("aut", "cre", "cph")),
     person(c("R.", "Dan"), "Moore",
            email = "dan.moore@ubc.ca",
-           role = "aut"),
+           role = c("aut", "cph")),
     person("Paul", "Whitfield",
            email = "paul.h.whitfield@gmail.com",
-           role = "aut")
+           role = c("aut", "cph"))
   )
 Description: Fits stage-discharge rating curves by a range of statistical
     methods, and attaches confidence and prediction limits to the fitted
@@ -22,11 +21,13 @@ Description: Fits stage-discharge rating curves by a range of statistical
     Two-segment power-law curves are also supported: above an estimated
     breakpoint, the upper segment either takes over from the lower one or
     adds to it. Power laws can also be fitted by Bayesian inference, with
-    priors from the hydraulic controls, using the 'BaM' engine through the
-    'RBaM' package. Every fit is given a 'predict()' method returning the
-    same columns, so results from different approaches can be combined
-    directly.
+    priors from the hydraulic controls, by the 'BaRatin' method of Le Coz
+    et al. (2014) <doi:10.1016/j.jhydrol.2013.11.016>, using the 'BaM'
+    engine through the 'RBaM' package. Every fit is given a 'predict()'
+    method returning the same columns, so results from different
+    approaches can be combined directly.
 Encoding: UTF-8
+Language: en-GB
 Roxygen: list(markdown = TRUE)
 RoxygenNote: 7.3.3
 Depends:
@@ -34,12 +35,15 @@ Depends:
 Imports:
     checkmate,
     graphics,
+    grDevices,
     investr,
     lifecycle,
     nlme,
     rlang (>= 1.1.0),
     stats,
-    tibble
+    tibble,
+    tools,
+    utils
 Suggests:
     knitr,
     processx,

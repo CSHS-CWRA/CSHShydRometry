@@ -11,9 +11,10 @@ test_that("the shorthand strings match the constructors", {
 })
 
 test_that("invalid weighting schemes are errors", {
+  # there is no scheme for known variances: they go in `measurement_sd`
   expect_error(
     rc_powerlaw(discharge, stage, data = thompson, variance = "spec"),
-    "var_spec"
+    "variance"
   )
   expect_error(rc_powerlaw(discharge, stage, data = thompson, variance = "bogus"))
   expect_error(rc_powerlaw(discharge, stage, data = thompson, variance = 1:3), "must be")
@@ -31,11 +32,13 @@ test_that("the fit records its weighting scheme", {
 test_that("weighting schemes print what they are", {
   expect_output(print(var_const()), "const")
   expect_output(print(var_prop(maxiter = 20)), "maxiter = 20")
-  expect_output(print(var_spec(var = c(1, 2, 3))), "for 3 gaugings")
   d <- thompson[!is.na(thompson$uncertainty_pct), ]
-  d$uncertainty_sd <- d$uncertainty_pct / 100 * d$discharge / 2
-  fit <- rc_powerlaw(discharge, stage, data = d,
-                variance = var_spec(sd = d$uncertainty_sd))
+  fit <- rc_powerlaw(
+    discharge,
+    stage,
+    data = d,
+    measurement_sd = uncertainty_pct / 100 * discharge / 2
+  )
   expect_output(print(fit$settings$variance), "for 19 gaugings")
 })
 

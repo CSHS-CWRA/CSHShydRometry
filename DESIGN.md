@@ -4,15 +4,17 @@ Decisions about how CSHShydRometry is built, why, and what they leave open.
 They are here so that a contributor can extend the package without
 rediscovering the reasoning, and can tell a deliberate choice from an
 accident. When a decision changes, update its entry rather than adding a new
-one, and say in NEWS.md what changed for users.
+one.
 
 ## Variance schemes
 
 **Decision.** How the scatter of the gaugings is modelled is chosen by a
 single `variance` argument taking a variance scheme: `var_const()`,
-`var_prop()`, `var_power()` or `var_spec()`. The schemes describe
+`var_prop()`, `var_power()` or `var_linear()`. The schemes describe
 *variances*; the fits weight each gauging by the reciprocal of its variance,
-and users never handle weights. The interface is marked experimental.
+and users never handle weights. The interface is marked experimental. What
+is known of each gauging's measurement uncertainty is not a scheme: it is
+the `measurement_sd` argument; see "Measurement uncertainty".
 
 - `var_prop()` is the default of every fit that takes `variance`,
   least-squares and Bayesian. It was `var_const()` until an outside review
@@ -71,18 +73,44 @@ and users never handle weights. The interface is marked experimental.
   maximising the profile likelihood over the power, refitting at each value
   with the rounds. That would also extend `var_power()` beyond `rc_powerlaw()`, and
   could replace `gnls()` altogether.
-- Sums of two estimated schemes, such as `var_const() + var_prop()`.
-  That is a different model from `var_linear()`, which adds standard
-  deviations, not variances.
+- Constant plus proportional *variances*, both estimated. That is a
+  different model from `var_linear()`, which adds standard deviations. It
+  would be a scheme of its own, not a sum of two: schemes do not add (see
+  "Measurement uncertainty").
 
-## Scatter estimated beside known variances
+## Measurement uncertainty
 
 **Decision.**
 
-- `var_spec()` adds to `var_const()`, `var_prop()` or `var_linear()` with
-  `+`. In a sum the variances given are absolute: each gauging's variance
-  is its own plus that of the estimated scatter. `var_spec()` alone keeps
-  its meaning, relative variances with a scale estimated.
+- A gauging's variance has two parts: its measurement uncertainty, which
+  is known, and the scatter of the true discharge about the curve, which
+  is estimated. The first is the fit's `measurement_sd` argument, a
+  standard deviation evaluated in `data`, 0 by default. The second is the
+  variance scheme. The two variances add, and the uncertainty given is
+  absolute, in the units of discharge.
+- There is one estimated scatter, and nothing else to add to it.
+- `var_power()` with `measurement_sd` is an error for now. `gnls()`, the
+  engine behind `var_power()`, cannot add known variances to the ones it
+  estimates. It is a limit of the engine and not of the model, and the
+  help and the error say so. It goes when the power is estimated by the
+  rounds of `fit_with_scatter()` (see "What it leaves open").
+- A new gauging's own uncertainty is `new_measurement_sd`, 0 by default,
+  in `predict()`, `residuals()`, `plot()` and `plot_time()`. Prediction
+  limits and `pred_sd` include it. So there are three intervals at a
+  stage: for the curve (confidence limits), for the true discharge
+  (prediction limits, as they come), and for a gauging (prediction limits
+  with `new_measurement_sd`).
+- Bands drawn by `plot()` never include measurement uncertainty, and a
+  note says so where the fit was given `measurement_sd`.
+- With `measurement_sd` left at 0 the fit is the classical one, and the
+  scheme describes all of the scatter.
+- The help says what measurement error is and how it enters the
+  variances, and stops there. It does not say what a `measurement_sd` of
+  0 means for the limits: 0 is both "next to none" and "not told", the
+  fit cannot tell them apart, and which it is is the user's to know
+  (Vincenzo, 2026-12-30). For the same reason `new_measurement_sd` is
+  taken on any fit, with no warning: gaugings fitted with next to no
+  error, and a later one with some, is a fair use.
 - `var_linear()` is a standard deviation `g1 + g2 * flow`, with both
   estimated: BaRatin's remnant error. Every estimated scatter is written
   this way, in `fit$variance$scatter_sd`: constant scatter has `g2 = 0`
@@ -91,20 +119,46 @@ and users never handle weights. The interface is marked experimental.
   `fit_with_scatter()`: fit the curve with the current variances by the
   fitting function's own weighted fit, estimate the scatter from the
   residuals by maximum likelihood, and repeat. One function serves every
-  fitting function, by calling it back with `var_spec()`.
+  fitting function, by calling it back with the variances held
+  (`var_fixed()`, internal).
+- Where some gaugings have a `measurement_sd` of 0 and the scatter is
+  proportional, the rounds start from the proportional fit. An unweighted
+  start can put the curve at no flow under a low gauging, whose variance
+  is then nothing.
 - The squared residuals are scaled by `n / (n - p)` when the scatter is
   estimated.
 - The fit's `rse` is 1. The model underneath still estimates a scale; it
   is kept as `model_scale`, and divided out of the model's standard errors.
-- Prediction limits are for a gauging with no measurement error.
+- `new_measurement_sd` is added after the fact, in `add_measurement()`,
+  which every `predict()` method passes through (`predict_rows()`): the
+  standard deviation behind the limits is read back from them and widened.
+  For `rc_powerlaw_log()` it is taken to the log scale to first order, as
+  a fraction of the fitted discharge. The Bayesian fits recompute their
+  limits with each draw's scatter widened.
 
 **Why.**
 
-- Known measurement uncertainty should always be usable, and taken at its
-  word. `var_spec()` alone uses only its shape, and can say nothing of a
-  new gauging.
-- Two components cannot both have a free scale, so in a sum the known one
-  is absolute.
+- Until 2026-12 the known variances were a scheme, `var_spec()`, added to
+  another with `+`, and `var_spec()` alone meant relative variances with a
+  scale estimated. A `+` suggests that any schemes add, and gives no way
+  to say what each term is for. The literature has one structure only:
+  known gauging uncertainty plus one estimated remnant term (BaRatin's
+  `Yu` and remnant error; Le Coz et al. 2014; Kiang et al. 2018). No one
+  adds a second estimated source by hand.
+- An argument can be evaluated in `data`, which a scheme could not: a
+  scheme is an object made in one place and used in another.
+- `var_spec()` alone was dropped with the `+`. It used the uncertainties
+  for their shape only and could say nothing of a new gauging, so it had
+  no prediction limits. Taking them at their word with scatter beyond
+  them is the better model, and is what `measurement_sd` gives.
+- A standard deviation, not a variance: it is what gaugings are reported
+  with.
+- Switches for each source of uncertainty in the limits were considered.
+  They ask for a measurement uncertainty at a stage, where there is none:
+  it belongs to a gauging, and differs from one to the next. Hence a
+  value for each new gauging, and bands without it.
+- Two components cannot both have a free scale, so the known one is
+  absolute.
 - Pseudo-likelihood reuses the fits there are, with their bounds and their
   search over starting breakpoints. Full maximum likelihood would replace
   the fitting engine of every function. A nested search, refitting the
@@ -115,8 +169,9 @@ and users never handle weights. The interface is marked experimental.
   and 6 parameters. With it, constant scatter and nothing known gives
   exactly the residual standard error of ordinary least squares, and
   proportional scatter that of `var_prop()`. The tests check both.
-- The measurement error of a gauging yet to be made is not known. BaRatin
-  makes the same choice for its total uncertainty.
+- The measurement error of a gauging yet to be made is not known, so the
+  default prediction limits leave it out. BaRatin makes the same choice
+  for its total uncertainty.
 
 **What it leaves open.**
 
@@ -127,8 +182,12 @@ and users never handle weights. The interface is marked experimental.
   weights.
 - The same machinery could estimate the power in `var_power()` for every
   fitting function, and retire `nlme::gnls()`.
-- A measurement uncertainty for the new gauging, to widen the prediction
-  limits by, could be an argument of `predict()`.
+- A percent (`measurement_pct`) and relative weights are questions for
+  the January 2027 meeting: the Thompson's record gives a percent at two
+  standard deviations, so a percent would have to say which it means. For
+  now it is an expression in `data`:
+  `measurement_sd = uncertainty_pct / 100 * discharge / 2`.
+- Whiskers on the gaugings in `plot()`, showing their `measurement_sd`.
 
 ## Bayesian fits
 
@@ -143,6 +202,21 @@ and users never handle weights. The interface is marked experimental.
   `bayes_curve()`, which a test checks against BaM's own.
 - BaM runs in a fresh temporary folder, deleted afterwards, and the fit
   fails unless BaM leaves its results there.
+- `bam_available()` is exported, so that vignettes and a user's script
+  can ask whether a Bayesian fit can run without reaching into the
+  package with `:::`. The Bayesian examples are in `\dontrun{}`: they
+  need BaM, which no check machine has, and take about 25 s each where
+  it is installed. The vignette shows their output. BaM is
+  found where RBaM records it, in its file under
+  `tools::R_user_dir("RBaM", "config")`, not through RBaM's unexported
+  objects, which CRAN does not allow and RBaM could rename.
+- The four runs go side by side, or two at a time when
+  `_R_CHECK_LIMIT_CORES_` is set, since a CRAN check allows two
+  processes.
+- A Bayesian fit needs two gaugings, where least squares needs more than
+  the curve has parameters: the priors stand in for the gaugings there
+  are not. One gauging is refused, since it says nothing of the
+  scatter, and the sampler does not settle on it.
 - BaM runs four times for a fit, each run a chain with its own folder
   and its own seed, all from the same starting values. `n_draws` is what
   each run keeps, as iterations are counted in Stan and PyMC, so `draws`
@@ -450,7 +524,7 @@ are priors on, each with its default in the signature.
 - `predict()` methods check that `...` is empty too, rather than passing it
   on. The bootstrap's settings go in `method_boot()`; see below.
 - `na_action` says what to do with a gauging that has a missing stage,
-  discharge or, under `var_spec()`, variance: `"error"`, the default, or
+  discharge or `measurement_sd`: `"error"`, the default, or
   `"drop"`, which says how many it dropped. Missing stages and
   discharges used to be dropped without a word, and a missing variance
   dropped the gauging from the fit while the fit went on reporting it:
@@ -486,9 +560,7 @@ are priors on, each with its default in the signature.
   fitted model, normal about the curve with the standard deviation the
   fit gives that gauging (lognormal for `rc_powerlaw_log()`). It needs
   nothing a fit does not already hold, so it works for every kind of
-  fit and every variance scheme; under `var_spec()` alone the standard
-  deviations given are scaled by the fit's estimated scale, as in the
-  delta method.
+  fit and every variance scheme.
 - A normal draw can fall below zero where the scatter does not vanish
   with the flow, and the power-law fits refuse a negative discharge. For
   a power law, such a draw is drawn again (the normal is cut off at
@@ -524,21 +596,16 @@ are priors on, each with its default in the signature.
   the flow; and prediction limits from simulated gaugings
   (`prediction = "mixture"`) in place of adding variances. Both were in
   the first sketch of `method_boot()`, and can be added to it.
-- `var_spec()` takes each gauging's uncertainty as `sd` or as `var`, one
-  of them and by name, as a channel takes `strickler` or `manning`. It
-  took variances, unnamed, so a standard deviation had to be squared in
-  the call. A percent (`pct`) and relative `weights` are questions for
-  the January 2027 meeting: the Thompson's record gives a percent at two
-  standard deviations, so `pct` would have to say which it means.
-- The values given to `var_spec()` are *not*: they are an ordinary vector,
-  evaluated where `var_spec()` is called. A variance scheme is an object in
-  its own right, which can be made in one place and used in another, so an
-  expression captured inside it would take its meaning from whichever fit's
-  `data` it later met: a column could silently stand in for a variable of
-  the same name, and a misspelt column would only fail inside the fit. The
-  convenience (not writing `data$`) is small. Adding evaluation in `data`
-  later would not break anyone's code, whereas removing it would, so it was
-  left out until it is asked for.
+- `measurement_sd` is evaluated in `data`, as `discharge` and `stage`
+  are. The arguments about new gaugings (`new_stage`, `new_discharge`,
+  `new_date`, `new_measurement_sd`) are evaluated in `new_data`, in
+  `predict()`, `residuals()`, `plot()` and `plot_time()`. It is
+  `new_data` and not `data` so that it cannot be taken for the gaugings
+  the curve was fitted to.
+- Nothing inside a variance scheme is evaluated in `data`. A scheme is an
+  object in its own right, which can be made in one place and used in
+  another, so an expression captured inside it would take its meaning
+  from whichever fit's `data` it later met.
 
 ## What a fit contains
 
@@ -574,8 +641,9 @@ has the breakpoint, whose approximation fails at the corner.
   `coef(fit, "variance")` returns them, as nlme's `coef()` returns the
   parameters of a variance function. `component` comes before `...`
   there, against the package's rule, so that it can be given so.
-- `print()` shows everything a fit estimated, and there is no
-  `summary()`: a second object to dig results out of was not wanted.
+- `print()` shows everything a fit estimated. `summary()` returns the
+  fit, so that the call an R user reaches for prints the same thing: a
+  second object to dig results out of was not wanted.
   The call, as typed; the curve, with estimates and standard errors;
   the scatter; and the gaugings' root-mean-square departure from the
   curve in percent, which reads the same for every fit. R-squared was
@@ -583,6 +651,12 @@ has the breakpoint, whose approximation fails at the corner.
   constant-variance fit of the Thompson above the proportional one.
   A Bayesian fit shows posterior standard deviations, its priors and
   the sampler's checks.
+- `print()` ends with notes on what a practitioner would want pointed
+  out and may not know to look for (`fit_notes()`): an exponent no
+  hydraulic control gives, or at a bound, and a polynomial or loess
+  curve that falls as the stage rises among the gaugings. Notes, not
+  warnings: the fit is what was asked for, and a warning at fitting
+  would be gone by the time the fit is read.
 - What print shows comes from functions: `coef()`, `vcov()`, `nobs()`
   and `residuals()`. `vcov()` leaves a parameter held at a number as
   `NA`, and the breakpoint of a least-squares two-segment fit too, since
@@ -619,12 +693,31 @@ standard error of the curve. It is in the units of discharge: for a fit on
 the log scale it is the standard deviation of the lognormal distribution
 the fit implies for a new gauging.
 
+- The column `pred_sd` is asked for with `include_pred_sd = TRUE`. The
+  argument was `pred_sd`, which read as the standard deviation itself,
+  and more so beside `new_measurement_sd`, which is one.
+- `new_measurement_sd` changes nothing unless `predlev` or
+  `include_pred_sd` asks for something it is part of, and says nothing
+  then: it is a property of the gaugings passed in, not a request.
+
 - `new_stage` is the second argument, so `predict(fit, c(1, 3, 6))` works.
   It was after `...`, which forced the name on the argument every call
   gives.
 - The last column, `extrapolated`, marks stages outside the gaugings, as
   `rating_table()` already did. A warning was the alternative; a column
   travels with the numbers into whatever table they end up in.
+- `rating_table(fit)` works with no other argument: steps of 0.01 from
+  the round stage at or below the lowest gauging, since a rating table
+  is read at round stages, in metres or feet alike. A step that would
+  give more than 10 000 rows is refused, which catches a stage in
+  centimetres. A table is what gets used downstream, so it warns where
+  its discharge falls as the stage rises or is below zero.
+- A loess fit has prediction limits like any other: the curve's standard
+  error and the scatter of a gauging, added as variances, on loess's
+  own equivalent degrees of freedom. They were once `NA`, which left
+  one fit unable to check a new gauging.
+- A level is checked in one place, `check_level()`, and a percentage
+  given for one (95 for 0.95) is answered with the fix.
 - At or below a power law's offset the discharge is zero, not `NaN` or an
   error. Delta-method confidence limits are zero there, since the curve
   is flat; prediction limits are those of a gauging about no flow under
@@ -649,6 +742,22 @@ loads tibble: otherwise a tibble behaves like a data frame (printing, `[`,
 partial matching with `$`) until something else loads tibble, and the same
 script can behave differently from one session to the next.
 
+## Power laws that do not converge
+
+**Decision.** `fit_from_offsets()` fits a one-segment power law from the
+usual starting offset, and if `nls()` fails, once more from the best
+offset on a grid. If that fails too, the error is the package's own: it
+says whether the gaugings are fitted better the lower the offset is put,
+and what to do (give `offset`, or try another curve), with what `nls()`
+said at the end.
+
+**Why.** With few gaugings or much scatter the default start failed on a
+few fits in a hundred in simulation, with "singular gradient", which
+tells a practitioner nothing. The second start rescues about a third of
+those. Most of the rest have no best offset at all: the fit improves
+without end as the offset falls, and no start would help, so the message
+says so.
+
 ## Gaugings of no flow
 
 **Decision.**
@@ -661,8 +770,8 @@ script can behave differently from one session to the next.
   stage. The gaugings with flow are fitted, and if they put the offset
   lower, they are fitted again with the offset held at the highest stage
   with no flow. A gauging with flow at or below that stage is an error.
-- Where scatter is left at no flow (`var_const()`, `var_linear()`,
-  `var_spec()`, sums), the gauging is fitted like any other, and the
+- Where scatter is left at no flow (`var_const()`, `var_linear()`, and
+  any fit given `measurement_sd`), the gauging is fitted like any other, and the
   curve in the least squares gives no flow at or below the offset. There
   is no bound and no error: a flow below a stage with none can be
   scatter.
@@ -680,8 +789,8 @@ script can behave differently from one session to the next.
 - The Bayesian fits pass a gauging of no flow to BaM with the rest.
   Under `var_prop()` the likelihood keeps the offset at or above its
   stage, and a gauging with flow at or below it is the same error as in
-  least squares. Under `var_const()`, and where `var_spec()` gives the
-  gauging an uncertainty, it is a gauging like any other.
+  least squares. Under `var_const()`, and where the gauging has a
+  `measurement_sd`, it is a gauging like any other.
 - Open, for the January 2027 meeting: under `var_linear()` a Bayesian
   fit takes a gauging of no flow that the curve fits as a sign of little
   scatter at no flow, and draws the intercept towards zero (Thompson
@@ -749,6 +858,12 @@ built in.
   is estimated, within `breakpoint_range` and from `breakpoint_start`.
   Giving `breakpoint` with either of the others is an error, since
   nothing is left to search for.
+- A breakpoint or offset that is given is known: it is put into the
+  model formula as a number, so it is no parameter of the model, takes
+  no degree of freedom and widens no limit. It was once left in as a
+  parameter boxed between equal bounds, which gave the same curve but
+  charged a degree of freedom and widened the limits for a quantity
+  that was not estimated.
 - These were `kstart`, `kfixed` and `kbounds`, which did the same.
   `kfixed = TRUE` changed what `kstart` meant, from where to start to
   where to stay, and the tidyverse design guide's advice is that one
@@ -757,6 +872,13 @@ built in.
   A number given for the breakpoint holds it, as one given for `offset`
   does. A `breakpoint()` helper to hold all three was considered: it
   would keep the same split inside it, and add a function to learn.
+- With `measurement_sd` or `var_linear()` the fit goes in rounds. The
+  first searches from every start, and later ones start from the
+  breakpoint of the round before. Once they settle, the fit is searched
+  for from every start again, under the same variances, and that fit is
+  kept: `breakpoint_search` is then a whole search under the final
+  variances, and a better fit elsewhere is not missed. If it is another
+  fit, the rounds go on without warm starts.
 - The fit's record of the search is `breakpoint_search`, with the
   starting value in `start`. In formulas and in `coef()` the breakpoint
   is still `k`, as the offset is `c` there.
