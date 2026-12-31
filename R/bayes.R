@@ -2,6 +2,8 @@
 # BaRatin, through the RBaM package; everything after it is done here, from
 # the posterior draws kept on the fit.
 
+# -- The fitting functions ---------------------------------------------------
+
 #' Fit a power-law rating curve by Bayesian inference
 #'
 #' `rc_powerlaw_bayes()` fits the single power law of [rc_powerlaw()], and
@@ -323,6 +325,8 @@ need_control <- function(arg) {
 }
 
 
+# -- BaM, the sampler: installing and finding it -----------------------------
+
 #' Install BaM
 #'
 #' Downloads BaM, the program that samples the posterior for
@@ -387,6 +391,8 @@ bam_available <- function() {
 }
 
 
+# -- The fit, for one segment or two -----------------------------------------
+
 #' The fit behind both Bayesian fitting functions
 #'
 #' @param discharge,stage,measurement_sd The gaugings and their
@@ -431,20 +437,20 @@ bayes_fit <- function(
     fitter = fitter,
     measurement_sd = measurement_sd
   )
-  qh <- drop_incomplete(discharge[keep], stage[keep])
-  if (variance$type == "prop" && any(qh$discharge == 0)) {
+  gaugings <- data.frame(discharge = discharge[keep], stage = stage[keep])
+  if (variance$type == "prop" && any(gaugings$discharge == 0)) {
     # exact, as in the least-squares fits: the likelihood sees to the
     # offset, and here a gauging with flow below one with none is refused
-    no_flow_bound(qh$discharge, qh$stage)
+    no_flow_bound(gaugings$discharge, gaugings$stage)
   }
   two <- !is.null(combine)
-  if (nrow(qh) < 2) {
+  if (nrow(gaugings) < 2) {
     # priors can stand in for gaugings in the curve, but the scatter's are
     # flat: one gauging says nothing of how gaugings scatter
     stop(
       "A Bayesian fit needs at least 2 gaugings, to say anything of how ",
-      "they scatter: there ", if (nrow(qh) == 1) "is " else "are ",
-      nrow(qh), ".",
+      "they scatter: there ", if (nrow(gaugings) == 1) "is " else "are ",
+      nrow(gaugings), ".",
       call. = FALSE
     )
   }
@@ -461,10 +467,10 @@ bayes_fit <- function(
   } else {
     c(k1 = "c", a1 = "a", c1 = "b")
   }
-  start <- bayes_start(priors_used, qh, combine)
+  start <- bayes_start(priors_used, gaugings, combine)
   known <- if (variance$type == "sum") variance$values
   bam_draws <- run_bam(
-    qh,
+    gaugings,
     measurement_sd = if (!is.null(known)) sqrt(known),
     priors = stats::setNames(priors_used[to_bam], names(to_bam)),
     start = stats::setNames(start[to_bam], names(to_bam)),
@@ -538,7 +544,7 @@ bayes_fit <- function(
     list(
       call = sys.call(-1),
       gaugings = tibble::as_tibble(
-        c(qh, if (!is.null(known)) list(measurement_sd = sqrt(known)))
+        c(gaugings, if (!is.null(known)) list(measurement_sd = sqrt(known)))
       ),
       curve_parameters = pars,
       settings = list(
@@ -554,13 +560,15 @@ bayes_fit <- function(
     class = c(fitter, "rc_bayes", "rating_curve")
   )
   # the variance of each gauging at the posterior mode, for residuals
-  mu <- bayes_curve(as.data.frame(mode), qh$stage, combine)[1, ]
+  mu <- bayes_curve(as.data.frame(mode), gaugings$stage, combine)[1, ]
   v <- scatter_at(variance$scatter_sd, mu)^2 + if (is.null(known)) 0 else known
   object$weights_used <- 1 / v
   object$rse <- 1
   object
 }
 
+
+# -- Where the sampler starts ------------------------------------------------
 
 #' Starting values for the sampler
 #'
@@ -574,11 +582,11 @@ bayes_fit <- function(
 #' the posterior, only how soon the sampler finds it.
 #'
 #' @param priors Completed priors.
-#' @param qh The gaugings.
+#' @param gaugings The gaugings.
 #' @param combine `NULL`, `"replace"` or `"growing"`.
 #' @return A named list of numbers, one per prior.
 #' @noRd
-bayes_start <- function(priors, qh, combine) {
+bayes_start <- function(priors, gaugings, combine) {
   start <- lapply(priors, prior_middle)
   vague <- vapply(
     priors,
@@ -588,7 +596,7 @@ bayes_start <- function(priors, qh, combine) {
     },
     logical(1)
   )
-  ls <- if (any(vague)) least_squares_start(qh, combine)
+  ls <- if (any(vague)) least_squares_start(gaugings, combine)
   for (name in names(start)[vague]) {
     value <- ls[[name]]
     prior <- priors[[name]]
@@ -600,8 +608,8 @@ bayes_start <- function(priors, qh, combine) {
       }
     if (inside) start[[name]] <- value
   }
-  h <- qh$stage
-  q <- qh$discharge
+  h <- gaugings$stage
+  q <- gaugings$discharge
   span <- max(h) - min(h)
   fill <- function(name, value) {
     if (is.na(start[[name]])) start[[name]] <<- value
@@ -638,26 +646,27 @@ bayes_start <- function(priors, qh, combine) {
 
 # The least-squares estimates of the curve a Bayesian fit is to make, in
 # its parameters, or NULL if that fit fails.
-least_squares_start <- function(qh, combine) {
+least_squares_start <- function(gaugings, combine) {
   tryCatch(
     suppressWarnings({
-      if (is.null(combine)) {
-        fit <- rc_powerlaw(qh$discharge, qh$stage, variance = "prop")
-        as.list(stats::coef(fit))
+      fit <- if (is.null(combine)) {
+        rc_powerlaw(gaugings$discharge, gaugings$stage, variance = "prop")
       } else {
-        fit <- rc_powerlaw2(
-          qh$discharge,
-          qh$stage,
+        rc_powerlaw2(
+          gaugings$discharge,
+          gaugings$stage,
           combine = combine,
           variance = "prop"
         )
-        as.list(stats::coef(fit))
       }
+      as.list(stats::coef(fit))
     }),
     error = function(e) NULL
   )
 }
 
+
+# -- Running BaM, and reading its draws --------------------------------------
 
 #' Sample the posterior with BaM
 #'
@@ -666,7 +675,7 @@ least_squares_start <- function(qh, combine) {
 #' if it had succeeded, so success is judged by whether it left its
 #' results.
 #'
-#' @param qh The gaugings.
+#' @param gaugings The gaugings.
 #' @param measurement_sd Their standard uncertainties, or `NULL`.
 #' @param priors,start Priors and starting values, named in BaM's terms
 #'   and in its order.
@@ -678,7 +687,7 @@ least_squares_start <- function(qh, combine) {
 #' @return A data frame of draws, with BaM's column names.
 #' @noRd
 run_bam <- function(
-  qh,
+  gaugings,
   measurement_sd,
   priors,
   start,
@@ -724,7 +733,7 @@ run_bam <- function(
   # The scatter starts small against the discharges, or in the middle of
   # its prior. BaM will not hold a parameter of the scatter fixed, so a
   # fixed one is instead confined to a sliver about its value.
-  typical <- stats::median(abs(qh$discharge))
+  typical <- stats::median(abs(gaugings$discharge))
   scatter_parameter <- function(name, prior, start) {
     if (is.null(prior)) {
       return(NULL)
@@ -789,8 +798,8 @@ run_bam <- function(
       workspace = folder,
       mod = model,
       data = RBaM::dataset(
-        X = data.frame(H = qh$stage),
-        Y = data.frame(Q = qh$discharge),
+        X = data.frame(H = gaugings$stage),
+        Y = data.frame(Q = gaugings$discharge),
         Yu = if (!is.null(measurement_sd)) data.frame(uQ = measurement_sd),
         data.dir = folder
       ),
@@ -940,6 +949,8 @@ draw_scatter <- function(draws) {
 n_chains <- 4L
 
 
+# -- Whether the sampler converged -------------------------------------------
+
 #' Whether the sampler settled
 #'
 #' Split R-hat and the effective sample size of Gelman et al. (2013,
@@ -1058,6 +1069,8 @@ check_sampler <- function(draws, sampled) {
 }
 
 
+# -- The curve of each draw, and predict() -----------------------------------
+
 #' Evaluate the curve for each of a set of parameter values
 #'
 #' @param pars Data frame of parameters, a row for each set, named as the
@@ -1088,6 +1101,7 @@ bayes_curve <- function(pars, stage, combine) {
 
 
 #' @rdname predict.rating_curve
+#' @order 2
 #' @export
 predict.rc_bayes <- function(
   object,
@@ -1138,7 +1152,13 @@ predict.rc_bayes <- function(
       mu <- bayes_curve(draws, stage, combine)
       if (!is.null(conflev)) {
         tail <- (1 - conflev) / 2
-        limits <- apply(mu, 2, stats::quantile, probs = c(tail, 1 - tail), names = FALSE)
+        limits <- apply(
+          mu,
+          2,
+          stats::quantile,
+          probs = c(tail, 1 - tail),
+          names = FALSE
+        )
         out$ci_lwr <- limits[1, ]
         out$ci_upr <- limits[2, ]
       }

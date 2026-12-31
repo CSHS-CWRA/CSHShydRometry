@@ -39,10 +39,10 @@
 #'
 #' \describe{
 #'   \item{`model`}{The underlying model object. Its class differs from fit
-#'     to fit: [stats::nls()] for most power laws, [stats::lm()] for
-#'     [rc_poly()] and for [rc_powerlaw_log()] with `offset` given,
-#'     [nlme::gnls()] under [var_power()], and [stats::loess()] for
-#'     [rc_loess()]. A Bayesian fit has none: it has `draws` instead, which
+#'     to fit: [stats::nls()] for most power laws, and for [rc_poly()]
+#'     under [var_prop()]; [stats::lm()] for [rc_poly()] otherwise, and for
+#'     [rc_powerlaw_log()] with `offset` given; [nlme::gnls()] under
+#'     [var_power()]; and [stats::loess()] for [rc_loess()]. A Bayesian fit has none: it has `draws` instead, which
 #'     is part of the interface.}
 #'   \item{`rse`}{The residual standard error: the estimated scatter of the
 #'     gaugings about the curve, on the scale the variance scheme sets. It
@@ -78,6 +78,8 @@
 #' @name rating_curve
 NULL
 
+
+# -- Printing a fit ----------------------------------------------------------
 
 #' Print a rating curve fit
 #'
@@ -383,6 +385,8 @@ scatter_label <- function(object) {
 }
 
 
+# -- Estimates, their covariance, and the number of gaugings -----------------
+
 #' Estimated parameters of a rating curve
 #'
 #' `coef()` gives the estimated parameters of the curve, the contents of
@@ -530,6 +534,8 @@ nobs.rating_curve <- function(object, ...) {
   nrow(object$gaugings)
 }
 
+
+# -- Fitted values and residuals ---------------------------------------------
 
 #' Fitted values and residuals of a rating curve
 #'
@@ -733,14 +739,7 @@ residual_df <- function(object) {
 }
 
 
-# Adds the prediction standard deviation to what predict() returned, for
-# `include_pred_sd = TRUE`, in the units of discharge.
-add_pred_sd <- function(out, object) {
-  spread <- spread_at(object, out$stage)
-  out$pred_sd <- sd_of_discharge(object, out$fit, spread$prediction)
-  out
-}
-
+# -- The spread of a gauging about the curve ---------------------------------
 
 # A standard deviation on the scale the model is fitted on, `sd`, in the
 # units of discharge, where the curve is `fit`.

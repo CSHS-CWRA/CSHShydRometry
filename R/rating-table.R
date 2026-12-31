@@ -1,3 +1,5 @@
+# Rating tables: the curve at evenly spaced stages.
+
 #' Make a rating table from a fitted curve
 #'
 #' A table of stages and the discharge the curve gives at each, for looking
@@ -18,9 +20,8 @@
 #' curve can do either, mostly beyond the gaugings.
 #'
 #' @param object A rating curve fit.
-#' @param ... Passed to [predict()], such as `conflev` and `predlev` for
-#'   confidence and prediction limits. See the `predict()` method for the
-#'   fit, such as [predict.rc_powerlaw()].
+#' @param ... Passed to [predict()][predict.rating_curve], such as
+#'   `conflev` and `predlev` for confidence and prediction limits.
 #' @param by The step between stages, in the units of stage: 0.01 by
 #'   default, which is a centimetre where the stage is in metres. The
 #'   table starts at the lowest stage and adds `by` until the highest

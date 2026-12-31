@@ -75,7 +75,7 @@ test_that("both methods agree on the fitted curve", {
   skip_if_not_installed("RBaM")
   fit <- sauze_fit("replace", "known")
   hp <- c(0.5, 1, 2, 4)
-  d <- delta_limits_2seg(fit, new_stage = hp)
+  d <- delta_limits(fit, new_stage = hp)
   b <- suppressWarnings(
     boot_limits(fit, new_stage = hp, settings = method_boot(B = 5))
   )

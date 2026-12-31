@@ -6,6 +6,30 @@ rediscovering the reasoning, and can tell a deliberate choice from an
 accident. When a decision changes, update its entry rather than adding a new
 one.
 
+## Where the code is
+
+The files of `R/`, in an order to read them in. Each opens with a line
+saying what it holds.
+
+| File | Holds |
+|---|---|
+| `rating-curve.R` | What every fit contains, and the methods that rely on it: `print()`, `coef()`, `vcov()`, `fitted()`, `residuals()`. |
+| `oneseg-powerlaw.R`, `oneseg-powerlaw-log.R`, `oneseg-poly.R`, `oneseg-loess.R`, `twoseg-fit.R` | One fitting function each. |
+| `shared.R` | What the fitting functions share: checks on their arguments, the gaugings they keep, and steps several of them fit by. |
+| `variance.R`, `scatter.R` | The variance schemes, and the fit in rounds that estimates scatter beside variances that are known. |
+| `predict.R`, `method.R`, `boot.R` | `predict()` for the least-squares fits, the delta-method limits, the `method` argument, and the bootstrap. |
+| `rating-table.R`, `plot.R` | `rating_table()` and the plots. |
+| `bayes.R`, `priors.R`, `controls.R` | The Bayesian fits and their `predict()`, the priors, and the hydraulic controls that make priors. |
+| `data.R`, `CSHShydRometry-package.R` | The datasets' help, and the package's. |
+
+Comments that start `# --` mark the parts of the longer files, and the
+steps inside a fitting function. The fitting functions share a layout:
+the arguments; the gaugings with nothing missing, and the variance
+scheme; the fits made by fitting more than once (scatter estimated
+beside known variances, gaugings of no flow); the curve; the fit. The
+first two parts are the same lines in each, since `discharge` and
+`stage` have to be captured in the function they are arguments of.
+
 ## Variance schemes
 
 **Decision.** How the scatter of the gaugings is modelled is chosen by a
@@ -725,6 +749,16 @@ the fit implies for a new gauging.
   Bayesian fits need no rule: each resample or draw has its own offset.
 - One function, `predict_rows()`, does this and the `NA` rows for every
   method, so the methods cannot drift apart.
+- The least-squares fits share one `predict()` method, and one function
+  for the delta method, `delta_limits()`. On the scale the model is
+  fitted on, a limit is the curve plus or minus a t quantile times a
+  standard deviation: the curve's standard error for confidence limits,
+  and that with the scatter of a gauging (`scatter_sd()`), added as
+  variances, for prediction limits. Only the standard error differs from
+  model to model, and `curve_se()` gets it: from investr for `nls()` and
+  `lm()`, from `predict()` for loess, and from the gradient for
+  `nlme::gnls()`. Each kind of fit once had a method of its own, and the
+  same arithmetic was written out five times.
 - A negative stage is a stage like any other. `NaN` for one was
   considered: but stage is measured from a datum chosen for the gauge,
   so its sign means nothing. Two of the Sauze gaugings are at negative

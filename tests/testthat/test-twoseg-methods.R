@@ -17,7 +17,7 @@ test_that("predict() defaults to the delta method", {
   hp <- c(1, 3, 6)
   expect_equal(
     predict(fit, hp, conflev = 0.95)[1:4],
-    delta_limits_2seg(fit, new_stage = hp, conflev = 0.95)
+    delta_limits(fit, new_stage = hp, conflev = 0.95)
   )
 })
 
@@ -36,7 +36,7 @@ test_that("every interval method returns the same columns", {
   hp <- c(1, 3)
   # the limits functions; predict() adds `extrapolated` to them
   want <- c("stage", "fit", "ci_lwr", "ci_upr")
-  expect_named(delta_limits_2seg(fit, new_stage = hp, conflev = 0.95), want)
+  expect_named(delta_limits(fit, new_stage = hp, conflev = 0.95), want)
   expect_named(
     suppressWarnings(
       boot_limits(fit, new_stage = hp, conflev = 0.95, predlev = NULL,
@@ -49,7 +49,7 @@ test_that("every interval method returns the same columns", {
 test_that("the fitted curve is the same whichever method is asked for", {
   fit <- two_seg_fit()
   hp <- c(1, 3, 6)
-  d <- delta_limits_2seg(fit, new_stage = hp, conflev = NULL)
+  d <- delta_limits(fit, new_stage = hp, conflev = NULL)
   b <- suppressWarnings(
     boot_limits(fit, new_stage = hp, conflev = NULL, predlev = NULL,
                      settings = method_boot(B = 5))
@@ -88,5 +88,5 @@ test_that("predict() and the limits functions agree at their defaults", {
   # they all default to computing no intervals at all, so the bare call
   # returns the curve and nothing else
   expect_named(predict(fit, new_stage = hp), c("stage", "fit", "extrapolated"))
-  expect_named(delta_limits_2seg(fit, new_stage = hp), c("stage", "fit"))
+  expect_named(delta_limits(fit, new_stage = hp), c("stage", "fit"))
 })

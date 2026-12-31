@@ -1,5 +1,6 @@
-# Priors for the Bayesian fits: distributions, elicitation, hydraulic
-# controls, and their assembly into the priors of a curve.
+# Priors for the Bayesian fits: distributions, their elicitation, and
+# their assembly into the priors of a curve. The hydraulic controls, which
+# turn what is known of a channel or weir into priors, are in controls.R.
 
 #' Priors for Bayesian rating curves
 #'

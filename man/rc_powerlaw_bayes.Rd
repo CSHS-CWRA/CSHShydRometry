@@ -43,8 +43,7 @@ vector, or an expression evaluated in \code{data}, such as a column name.}
 or an expression evaluated in \code{data}, such as a column name.}
 
 \item{...}{Must be empty. Present so that every argument after it has
-to be named, which keeps calls readable and guards against
-positional mistakes.}
+to be named in full.}
 
 \item{data}{Optional data frame in which \code{discharge} and \code{stage} are
 evaluated.}

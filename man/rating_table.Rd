@@ -17,9 +17,8 @@ rating_table(
 \arguments{
 \item{object}{A rating curve fit.}
 
-\item{...}{Passed to \code{\link[=predict]{predict()}}, such as \code{conflev} and \code{predlev} for
-confidence and prediction limits. See the \code{predict()} method for the
-fit, such as \code{\link[=predict.rc_powerlaw]{predict.rc_powerlaw()}}.}
+\item{...}{Passed to \link[=predict.rating_curve]{predict()}, such as
+\code{conflev} and \code{predlev} for confidence and prediction limits.}
 
 \item{by}{The step between stages, in the units of stage: 0.01 by
 default, which is a centimetre where the stage is in metres. The

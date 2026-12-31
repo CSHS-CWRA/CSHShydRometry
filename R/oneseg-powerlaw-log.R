@@ -38,22 +38,10 @@
 #' completely, though, and a variance scheme on the log scale could still be
 #' useful; check the residuals of the fit.
 #'
-#' @param discharge <[`data-masking`][rlang::args_data_masking]> Discharge: a
-#'   vector, or an expression evaluated in `data`, such as a column name.
-#' @param stage <[`data-masking`][rlang::args_data_masking]> Stage: a vector,
-#'   or an expression evaluated in `data`, such as a column name.
-#' @param data Optional data frame in which `discharge` and `stage` are
-#'   evaluated.
-#' @param date Optionally, the date of each gauging: a vector of dates or
-#'   date-times, or a column of `data`. It plays no part in the fit, and
-#'   is kept with the gaugings, so that [plot_time()] can show residuals
-#'   over time and [plot()][plot.rating_curve] can colour the gaugings by
-#'   month.
+#' @inheritParams rc_powerlaw
 #' @param na_action What to do with a gauging whose stage or discharge is
 #'   missing: `"error"` (the default) stops, and says how many there are;
 #'   `"drop"` fits without them, and says so in a message.
-#' @param ... Must be empty. Present so that every argument after it has
-#'   to be named in full.
 #' @param offset The offset, \eqn{c} in the formula: `NULL` (the default) to
 #'   estimate it, or a known value, below every gauged stage, to hold it
 #'   fixed.
@@ -98,7 +86,8 @@ rc_powerlaw_log <- function(
   offset = NULL,
   nls_control = stats::nls.control(maxiter = 1000, tol = 1e-6)
 ) {
-  # discharge and stage may name columns of `data`, or be vectors
+  # -- The arguments. `discharge`, `stage` and `date` may be vectors, or
+  # use the columns of `data`.
   if ("variance" %in% names(match.call(expand.dots = FALSE)$...)) {
     stop(
       "`rc_powerlaw_log()` has no `variance` argument: it is not implemented ",
@@ -124,164 +113,72 @@ rc_powerlaw_log <- function(
   checkmate::assert_numeric(stage, len = length(discharge))
   checkmate::assert_number(offset, null.ok = TRUE, finite = TRUE)
   checkmate::assert_list(nls_control, names = "named")
+
+  # -- The gaugings with nothing missing.
   na_action <- rlang::arg_match(na_action)
   keep <- usable_gaugings(discharge, stage, NULL, na_action)
-  qh <- drop_incomplete(discharge[keep], stage[keep])
-  discharge <- qh$discharge
-  stage <- qh$stage
+  discharge <- discharge[keep]
+  stage <- stage[keep]
   check_discharge(discharge)
   check_enough_gaugings(sum(discharge > 0), if (is.null(offset)) 3L else 2L)
+  # the arguments to fit these gaugings again with, as the bootstrap does
+  settings <- list(offset = offset, nls_control = nls_control)
   if (any(discharge == 0)) {
     # a gauging of no flow has no logarithm: it bounds the offset
-    return(fit_above_no_flow(
-      rc_powerlaw_log,
-      discharge,
-      stage,
-      settings = list(offset = offset, nls_control = nls_control)
-    ))
+    return(fit_above_no_flow(rc_powerlaw_log, discharge, stage, settings))
   }
-  c <- offset
-  if (is.null(c)) {
-    # from a starting offset, with the other starting estimates from a
+
+  # -- The fit, of log(discharge) = log(a) + b log(stage - c).
+  gaugings <- data.frame(discharge = discharge, stage = stage)
+  if (is.null(offset)) {
+    # from a starting offset, with the other starting values from a
     # straight line on the log-log scale
     fit_from <- function(cstart) {
-      lm_mod <- stats::lm(log(discharge) ~ log(stage - cstart))
+      line <- stats::lm(log(discharge) ~ log(stage - cstart))
       stats::nls(
-        log(discharge) ~ b0 + b1 * log(stage - c),
-        data = data.frame(discharge = discharge, stage = stage),
+        log(discharge) ~ log_a + b * log(stage - c),
+        data = gaugings,
         start = list(
-          b0 = unname(stats::coef(lm_mod)[1]),
-          b1 = unname(stats::coef(lm_mod)[2]),
+          log_a = unname(stats::coef(line)[1]),
+          b = unname(stats::coef(line)[2]),
           c = cstart
         ),
         control = nls_control
       )
     }
-    mod <- fit_from_offsets(fit_from, discharge, stage, offset = NULL)
-    coefs <- stats::coef(mod)
-    log_a <- coefs[["b0"]]
-    b <- coefs[["b1"]]
-    c <- coefs[["c"]]
+    model <- fit_from_offsets(fit_from, discharge, stage, offset = NULL)
   } else {
-    if (c >= min(stage)) {
+    if (offset >= min(stage)) {
       stop("`offset` must be below every gauged stage.", call. = FALSE)
     }
-    # with c known the model is linear on the log-log scale
-    mod <- stats::lm(
-      log(discharge) ~ log(stage - c),
-      data = data.frame(discharge = discharge, stage = stage)
-    )
-    log_a <- unname(stats::coef(mod)[1])
-    b <- unname(stats::coef(mod)[2])
+    # with the offset known, the curve is a straight line on the log-log
+    # scale; the offset enters it as a number
+    line <- eval(bquote(log(discharge) ~ log(stage - .(offset))))
+    model <- stats::lm(line, data = gaugings)
   }
-  rse <- summary(mod)$sigma
-  resids <- stats::residuals(mod)
-  a <- exp(log_a)
-  # bias corrections, for the arithmetic mean
-  a_nbc <- a * exp(0.5 * rse^2)
-  a_dbc <- (a / length(resids)) * sum(exp(resids))
-  outlist <- list(
-    call = sys.call(),
-    gaugings = tibble::as_tibble(qh),
-    curve_parameters = list(a = a, b = b, c = c),
-    a_corrected = c(nbc = a_nbc, dbc = a_dbc),
-    settings = list(offset = offset, nls_control = nls_control),
-    rse = rse,
-    model = mod
-  )
-  structure(outlist, class = c("rc_powerlaw_log", "rating_curve"))
-}
-
-
-#' @rdname predict.rating_curve
-#' @export
-predict.rc_powerlaw_log <- function(
-  object,
-  new_stage = NULL,
-  ...,
-  new_data = NULL,
-  conflev = NULL,
-  predlev = NULL,
-  include_pred_sd = FALSE,
-  new_measurement_sd = 0,
-  method = method_delta()
-) {
-  method <- resolve_method(method)
-  checkmate::assert_flag(include_pred_sd)
-  rlang::check_dots_empty()
-  new_stage <- in_new_data(rlang::enquo(new_stage), new_data)
-  new_measurement_sd <- in_new_data(
-    rlang::enquo(new_measurement_sd),
-    new_data
-  )
-  predict_rows(
-    object,
-    new_stage,
-    conflev,
-    predlev,
-    include_pred_sd,
-    dry = method$name == "delta",
-    new_measurement_sd = new_measurement_sd,
-    compute = function(new_stage) {
-      if (method$name == "boot") {
-        return(boot_limits(
-          object,
-          new_stage = new_stage,
-          conflev = conflev,
-          predlev = predlev,
-          pred_sd = include_pred_sd,
-          settings = method
-        ))
-      }
-      stage <- if (is.null(new_stage)) stage_grid(object) else new_stage
-      # NA stages are allowed, and come back as NA rows; Inf is an error
-      checkmate::assert_numeric(
-        stage,
-        min.len = 1,
-        finite = TRUE,
-        any.missing = TRUE
-      )
-      stage_df <- data.frame(stage = stage)
-      mod <- object[["model"]]
-      # limits on the log scale, back-transformed; with c estimated, investr
-      # accounts for its uncertainty, while with c known an lm does the job
-      log_limits <- function(interval, level) {
-        lims <- if (inherits(mod, "nls")) {
-          investr::predFit(
-            mod,
-            newdata = stage_df,
-            interval = interval,
-            level = level
-          )
-        } else {
-          stats::predict(
-            mod,
-            newdata = stage_df,
-            interval = interval,
-            level = level
-          )
-        }
-        exp(lims[, c("lwr", "upr"), drop = FALSE])
-      }
-      out_df <- data.frame(
-        stage = stage,
-        fit = unname(exp(stats::predict(mod, newdata = stage_df)))
-      )
-      if (!is.null(conflev)) {
-        ci_mat <- log_limits("confidence", conflev)
-        colnames(ci_mat) <- c("ci_lwr", "ci_upr")
-        out_df <- cbind(out_df, as.data.frame(ci_mat))
-      }
-      if (!is.null(predlev)) {
-        pi_mat <- log_limits("prediction", predlev)
-        colnames(pi_mat) <- c("pi_lwr", "pi_upr")
-        out_df <- cbind(out_df, as.data.frame(pi_mat))
-      }
-      out_df <- tibble::as_tibble(out_df)
-      if (include_pred_sd) {
-        out_df <- add_pred_sd(out_df, object)
-      }
-      out_df
-    }
+  # log(a), then b, then the offset where it was estimated
+  estimate <- unname(stats::coef(model))
+  a <- exp(estimate[1])
+  rse <- summary(model)$sigma
+  structure(
+    list(
+      call = sys.call(),
+      gaugings = tibble::as_tibble(gaugings),
+      curve_parameters = list(
+        a = a,
+        b = estimate[2],
+        c = if (is.null(offset)) estimate[3] else offset
+      ),
+      # for the arithmetic mean: assuming lognormal scatter, and by Duan's
+      # smearing of the residuals
+      a_corrected = c(
+        nbc = a * exp(0.5 * rse^2),
+        dbc = a * mean(exp(stats::residuals(model)))
+      ),
+      settings = settings,
+      rse = rse,
+      model = model
+    ),
+    class = c("rc_powerlaw_log", "rating_curve")
   )
 }

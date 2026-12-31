@@ -159,10 +159,9 @@ test_that("var_power() limits at a power of 1 match those under var_prop()", {
     weights = nlme::varPower(fixed = 1)
   )
   at <- c(1, 4, 8)
-  expect_equal(
-    gnls_limits(ref, data.frame(stage = at), pars = as.list(coef(ref)), power = 1, conflev = 0.9,
-                predlev = 0.9),
-    predict(prop, at, conflev = 0.9, predlev = 0.9)[1:6],
-    tolerance = 1e-5
-  )
+  # the same curve, standard error and scale, so the same limits
+  curve <- gnls_curve_se(ref, at, pars = as.list(coef(ref)))
+  expect_equal(curve$fit, curve_se(prop, at)$fit, tolerance = 1e-5)
+  expect_equal(curve$se.fit, curve_se(prop, at)$se, tolerance = 1e-5)
+  expect_equal(ref$sigma, prop$rse, tolerance = 1e-5)
 })

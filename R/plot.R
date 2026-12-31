@@ -1,3 +1,8 @@
+# Plots of a fit: the curve or its residuals against stage, residuals
+# against time, a normal quantile plot, and a Bayesian fit's draws.
+
+# -- The plots ---------------------------------------------------------------
+
 #' Plot a rating curve or its residuals
 #'
 #' Draws the gaugings and the fitted curve, with stage on the vertical
@@ -654,6 +659,8 @@ plot_trace <- function(x, ..., hint = TRUE) {
   invisible(x)
 }
 
+
+# -- Labels, legends and hints the plots share -------------------------------
 
 # The label of a residual axis.
 residual_label <- function(x, what) {

@@ -43,10 +43,10 @@ freely, but do not write code that relies on them.
 
 \describe{
 \item{\code{model}}{The underlying model object. Its class differs from fit
-to fit: \code{\link[stats:nls]{stats::nls()}} for most power laws, \code{\link[stats:lm]{stats::lm()}} for
-\code{\link[=rc_poly]{rc_poly()}} and for \code{\link[=rc_powerlaw_log]{rc_powerlaw_log()}} with \code{offset} given,
-\code{\link[nlme:gnls]{nlme::gnls()}} under \code{\link[=var_power]{var_power()}}, and \code{\link[stats:loess]{stats::loess()}} for
-\code{\link[=rc_loess]{rc_loess()}}. A Bayesian fit has none: it has \code{draws} instead, which
+to fit: \code{\link[stats:nls]{stats::nls()}} for most power laws, and for \code{\link[=rc_poly]{rc_poly()}}
+under \code{\link[=var_prop]{var_prop()}}; \code{\link[stats:lm]{stats::lm()}} for \code{\link[=rc_poly]{rc_poly()}} otherwise, and for
+\code{\link[=rc_powerlaw_log]{rc_powerlaw_log()}} with \code{offset} given; \code{\link[nlme:gnls]{nlme::gnls()}} under
+\code{\link[=var_power]{var_power()}}; and \code{\link[stats:loess]{stats::loess()}} for \code{\link[=rc_loess]{rc_loess()}}. A Bayesian fit has none: it has \code{draws} instead, which
 is part of the interface.}
 \item{\code{rse}}{The residual standard error: the estimated scatter of the
 gaugings about the curve, on the scale the variance scheme sets. It

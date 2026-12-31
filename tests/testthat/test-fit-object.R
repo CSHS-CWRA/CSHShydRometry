@@ -349,7 +349,7 @@ test_that("vcov() gives the standard errors of the curve's parameters", {
   logged <- rc_powerlaw_log(discharge, stage, data = thompson)
   expect_equal(
     sqrt(vcov(logged)["a", "a"]),
-    coef(logged)[["a"]] * sqrt(vcov(logged$model)["b0", "b0"])
+    coef(logged)[["a"]] * sqrt(vcov(logged$model)["log_a", "log_a"])
   )
   # scatter estimated beside known variances: no scale is left in it
   linear <- rc_powerlaw(discharge, stage, data = thompson, variance = "linear")
