@@ -176,7 +176,13 @@ test_that("rc_powerlaw2() takes gaugings of no flow as rc_powerlaw() does", {
   expect_output(print(fit), "1 more, where the curve gives no flow")
   expect_error(fit_at(with_dry(0.5)), "one curve cannot hold both")
   # with scatter at no flow, it is a gauging like any other
-  const <- fit_at(with_dry(0.5), variance = "const")
+  # (from every default start: one alone may not converge)
+  const <- rc_powerlaw2(
+    discharge,
+    stage,
+    data = with_dry(0.5),
+    variance = "const"
+  )
   expect_equal(nobs(const), nobs(free) + 1)
   expect_false(is.na(vcov(const)["c1", "c1"]))
 })
@@ -421,20 +427,30 @@ test_that("rc_loess: prediction limits add a gauging's scatter", {
 })
 
 test_that("a power law is fitted from a second start if the first fails", {
-  # gaugings that nls() cannot fit from the usual starting offset
-  h <- c(1.01, 1.11, 1.15, 1.22, 1.89, 2.08, 2.69, 2.98)
-  q <- c(11.3, 19, 15.4, 16.7, 37.9, 38.9, 74.1, 102.6)
-  usual <- min(h) - 0.1 * diff(range(h))
-  line <- coef(lm(log(q) ~ log(h - usual)))
-  expect_error(nls(
-    log(q) ~ b0 + b1 * log(h - c),
-    start = list(b0 = line[[1]], b1 = line[[2]], c = usual),
-    control = nls.control(maxiter = 1000, tol = 1e-6)
-  ))
-  expect_s3_class(rc_powerlaw_log(q, h), "rc_powerlaw_log")
-  expect_s3_class(rc_powerlaw(q, h), "rc_powerlaw")
-  # an exponent no control gives is pointed out
-  expect_output(print(rc_powerlaw_log(q, h)), "Note: the exponent b is")
+  # Whether nls() fails on given gaugings can differ between platforms, so
+  # the failure is staged: a fit that works only near the true offset.
+  h <- 1:8
+  q <- 5 * (h - 0.5)^1.7
+  starts <- numeric()
+  fit_from <- function(start) {
+    starts <<- c(starts, start)
+    if (abs(start - 0.5) > 0.1) stop("too far")
+    "fitted"
+  }
+  expect_equal(fit_from_offsets(fit_from, q, h, offset = NULL), "fitted")
+  # the usual start, then the offset that suits the gaugings best
+  expect_length(starts, 2)
+  expect_equal(starts[1], 0.3)
+  # an offset that is given is the only start
+  expect_error(fit_from_offsets(fit_from, q, h, offset = 0), "at 0")
+  expect_length(starts, 3)
+})
+
+test_that("an exponent no control gives is pointed out", {
+  h <- 1:8
+  q <- 0.01 * h^6 * c(1.02, 0.98)
+  fit <- rc_powerlaw_log(q, h, offset = 0)
+  expect_output(print(fit), "Note: the exponent b is")
 })
 
 test_that("a power law that cannot be fitted says what to do", {
