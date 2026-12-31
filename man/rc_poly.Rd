@@ -2,9 +2,19 @@
 % Please edit documentation in R/oneseg-poly.R
 \name{rc_poly}
 \alias{rc_poly}
-\title{Fit polynomial rating curve}
+\title{Fit a polynomial rating curve}
 \usage{
-rc_poly(discharge, stage, ..., data = NULL, degree = 2, variance = var_none())
+rc_poly(
+  discharge,
+  stage,
+  ...,
+  data = NULL,
+  date = NULL,
+  na_action = c("error", "drop"),
+  measurement_sd = 0,
+  degree = 2,
+  variance = var_prop()
+)
 }
 \arguments{
 \item{discharge}{<\code{\link[rlang:args_data_masking]{data-masking}}> Discharge: a
@@ -19,20 +29,52 @@ to be named in full.}
 \item{data}{Optional data frame in which \code{discharge} and \code{stage} are
 evaluated.}
 
-\item{degree}{Polynomial degree; positive whole number. Default 2.}
+\item{date}{Optionally, the date of each gauging: a vector of dates or
+date-times, or a column of \code{data}. It plays no part in the fit, and
+is kept with the gaugings, so that \code{\link[=plot_time]{plot_time()}} can show residuals
+over time and \link[=plot.rating_curve]{plot()} can colour the gaugings by
+month.}
 
-\item{variance}{\ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#experimental}{\figure{lifecycle-experimental.svg}{options: alt='[Experimental]'}}}{\strong{[Experimental]}} How the variance of
-the gaugings about the curve is modelled: \code{var_none()} (or \code{"none"}, the default), \code{var_prop()} (or
-\code{"prop"}), or \code{var_spec()} with the variances. See \link{variance}.}
+\item{na_action}{What to do with a gauging whose stage, discharge or
+\code{measurement_sd} is missing: \code{"error"} (the default) stops, and says
+how many there are; \code{"drop"} fits without them, and says so in a
+message.}
+
+\item{measurement_sd}{<\code{\link[rlang:args_data_masking]{data-masking}}> The
+standard deviation of the measurement error of each gauging's
+discharge, in the units of discharge: one value for every gauging or
+one for each. It may be an expression evaluated in \code{data}, such as a
+column name. With the default, 0, \code{variance} describes all of the
+scatter. See "Measurement uncertainty" in \link{variance}.}
+
+\item{degree}{The degree of the polynomial: a positive whole number,
+2 by default. There must be more gaugings than \code{degree + 1}.}
+
+\item{variance}{\ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#experimental}{\figure{lifecycle-experimental.svg}{options: alt='[Experimental]'}}}{\strong{[Experimental]}} How the gaugings
+scatter about the curve, beyond any \code{measurement_sd}: \code{var_prop()}
+(or \code{"prop"}, the default), \code{var_const()} (or \code{"const"}) or
+\code{var_linear()} (or \code{"linear"}). See \link{variance}.}
 }
 \value{
 An \code{rc_poly} object; see \link{rating_curve} for its contents. The
 coefficients are named \code{b0}, \code{b1}, ... by power of \code{stage}.
 }
 \description{
-Fit polynomial rating curve
+Fits discharge as a polynomial in stage,
+\verb{b0 + b1 stage + b2 stage^2 + ...}, by least squares. A polynomial is
+a curve of convenience: it can follow gaugings that no single power
+law fits, but nothing in the hydraulics says the rating has this form.
+It needs gaugings throughout the range of stage, and should not be
+used beyond them, where it can turn, fall as the stage rises, or go
+below zero. Printing the fit and \code{\link[=rating_table]{rating_table()}} say so when it does.
+Keep the degree low: each degree is one more parameter to estimate,
+and a high degree follows the scatter of the gaugings, not the river.
 }
 \examples{
 fit <- rc_poly(discharge, stage, data = thompson, degree = 2)
 predict(fit, new_stage = c(1, 3, 6), conflev = 0.95)
+}
+\seealso{
+\link[=predict.rating_curve]{predict()} for discharge at given stages,
+with confidence and prediction limits.
 }

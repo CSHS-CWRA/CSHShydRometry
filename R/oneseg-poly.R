@@ -1,21 +1,28 @@
 # Polynomial rating curve.
 
-#' Fit polynomial rating curve
+#' Fit a polynomial rating curve
 #'
-#' @param discharge <[`data-masking`][rlang::args_data_masking]> Discharge: a
-#'   vector, or an expression evaluated in `data`, such as a column name.
-#' @param stage <[`data-masking`][rlang::args_data_masking]> Stage: a vector,
-#'   or an expression evaluated in `data`, such as a column name.
-#' @param data Optional data frame in which `discharge` and `stage` are
-#'   evaluated.
-#' @param ... Must be empty. Present so that every argument after it has
-#'   to be named in full.
-#' @param degree Polynomial degree; positive whole number. Default 2.
-#' @param variance `r lifecycle::badge("experimental")` How the variance of
-#'   the gaugings about the curve is modelled: `var_none()` (or `"none"`, the default), `var_prop()` (or
-#'   `"prop"`), or `var_spec()` with the variances. See [variance].
+#' Fits discharge as a polynomial in stage,
+#' `b0 + b1 stage + b2 stage^2 + ...`, by least squares. A polynomial is
+#' a curve of convenience: it can follow gaugings that no single power
+#' law fits, but nothing in the hydraulics says the rating has this form.
+#' It needs gaugings throughout the range of stage, and should not be
+#' used beyond them, where it can turn, fall as the stage rises, or go
+#' below zero. Printing the fit and [rating_table()] say so when it does.
+#' Keep the degree low: each degree is one more parameter to estimate,
+#' and a high degree follows the scatter of the gaugings, not the river.
+#'
+#' @inheritParams rc_powerlaw
+#' @param degree The degree of the polynomial: a positive whole number,
+#'   2 by default. There must be more gaugings than `degree + 1`.
+#' @param variance `r lifecycle::badge("experimental")` How the gaugings
+#'   scatter about the curve, beyond any `measurement_sd`: `var_prop()`
+#'   (or `"prop"`, the default), `var_const()` (or `"const"`) or
+#'   `var_linear()` (or `"linear"`). See [variance].
 #' @return An `rc_poly` object; see [rating_curve] for its contents. The
 #'   coefficients are named `b0`, `b1`, ... by power of `stage`.
+#' @seealso [predict()][predict.rating_curve] for discharge at given stages,
+#'   with confidence and prediction limits.
 #' @examples
 #' fit <- rc_poly(discharge, stage, data = thompson, degree = 2)
 #' predict(fit, new_stage = c(1, 3, 6), conflev = 0.95)
@@ -25,192 +32,120 @@ rc_poly <- function(
   stage,
   ...,
   data = NULL,
+  date = NULL,
+  na_action = c("error", "drop"),
+  measurement_sd = 0,
   degree = 2,
-  variance = var_none()
+  variance = var_prop()
 ) {
-  # error checks and warnings
-  # discharge and stage may use columns of `data`, or be vectors
+  # -- The arguments. `discharge`, `stage`, `measurement_sd` and `date`
+  # may be vectors, or use the columns of `data`.
+  check_data_not_first(rlang::enquo(discharge), "rc_poly")
   rlang::check_dots_empty()
   checkmate::assert_data_frame(data, null.ok = TRUE)
+  rlang::check_required(discharge)
+  rlang::check_required(stage)
   discharge <- rlang::eval_tidy(rlang::enquo(discharge), data)
   stage <- rlang::eval_tidy(rlang::enquo(stage), data)
+  measurement_sd <- rlang::eval_tidy(rlang::enquo(measurement_sd), data)
+  date <- rlang::eval_tidy(rlang::enquo(date), data)
+  if (!is.null(date)) {
+    return(fit_keeping_dates(rc_poly, as.list(environment())))
+  }
   checkmate::assert_numeric(discharge, min.len = 1L)
   checkmate::assert_numeric(stage, len = length(discharge))
   checkmate::assert_count(degree, positive = TRUE)
-  # the weighting scheme; specified weights are kept aligned with the
-  # gaugings that remain
-  weighting <- resolve_variance(
+
+  # -- The gaugings with nothing missing, and the variance scheme, which
+  # holds their measurement uncertainties.
+  na_action <- rlang::arg_match(na_action)
+  measurement_sd <- check_measurement_sd(measurement_sd, length(discharge))
+  keep <- usable_gaugings(discharge, stage, measurement_sd, na_action)
+  variance <- resolve_variance(
     variance,
-    keep = stats::complete.cases(discharge, stage),
-    fitter = "rc_poly"
+    keep = keep,
+    fitter = "rc_poly",
+    measurement_sd = measurement_sd
   )
-  wts_code <- weighting$type
-  # the engine fits with weights, the reciprocals of the variances
-  wts <- if (weighting$type == "spec") 1 / weighting$values
+  discharge <- discharge[keep]
+  stage <- stage[keep]
+  check_enough_gaugings(length(discharge), degree + 1L)
 
-  # remove missing observations
-  qh <- drop_incomplete(discharge, stage)
-  discharge <- qh$discharge
-  stage <- qh$stage
-  qh_fit <- data.frame(discharge = discharge, stage = stage)
-  irls <- NULL
+  # the arguments to fit these gaugings again with, as the bootstrap does
+  settings <- list(degree = degree, variance = variance)
 
-  # lm model formula
-  lm_modform <- "discharge ~ stage"
-  term <- "stage"
+  # -- A fit made by fitting more than once, each time by this function:
+  # scatter estimated beside variances that are known.
+  if (has_scatter(variance)) {
+    return(fit_with_scatter(rc_poly, discharge, stage, settings))
+  }
+
+  # -- The curve, as lm() takes it and as nls() does:
+  # discharge ~ stage + I(stage*stage) + ..., and
+  # discharge ~ b0 + b1*stage + b2*stage^2 + ...
+  gaugings <- data.frame(discharge = discharge, stage = stage)
+  names <- paste0("b", 0:degree)
+  lm_formula <- "discharge ~ stage"
+  nls_formula <- "discharge ~ b0 + b1*stage"
+  product <- "stage"
   for (i in seq_len(degree)[-1]) {
-    term <- paste0(term, "*stage")
-    lm_modform <- paste0(lm_modform, " + I(", term, ")")
+    product <- paste0(product, "*stage")
+    lm_formula <- paste0(lm_formula, " + I(", product, ")")
+    nls_formula <- paste0(nls_formula, " + b", i, "*stage^", i)
   }
+  lm_formula <- stats::as.formula(lm_formula)
+  nls_formula <- stats::as.formula(nls_formula)
 
-  # fit model
-  if (wts_code == "none") {
-    # use ols to determine optimal parameters
-    mod_poly <- stats::lm(formula = lm_modform, data = qh_fit)
-    mod_sum <- summary(mod_poly)
-  } else if (wts_code == "spec") {
-    # use specified weights
-    checkmate::assert_numeric(wts, len = length(discharge), .var.name = "wts")
-    mod_poly <- stats::lm(
-      formula = lm_modform,
-      weights = wts,
-      data = cbind(qh_fit, wts = wts)
+  # -- The fit.
+  irls <- NULL
+  if (variance$type == "prop") {
+    # Weights that depend on the curve, the reciprocal of its square:
+    # found by reweighting in rounds from the unweighted fit. The rounds
+    # are fitted by nls(), each from the estimates of the one before.
+    unweighted <- stats::lm(lm_formula, data = gaugings)
+    reweighted <- reweight_in_rounds(
+      function(wts, start) {
+        stats::nls(
+          nls_formula,
+          data = cbind(gaugings, wts = wts),
+          weights = wts,
+          start = start
+        )
+      },
+      yp = as.numeric(stats::predict(unweighted)),
+      start = stats::setNames(as.list(stats::coef(unweighted)), names),
+      tol = variance$tol,
+      maxiter = variance$maxiter
     )
-    mod_sum <- summary(mod_poly)
+    model <- reweighted$model
+    wts <- reweighted$weights
+    irls <- reweighted$irls
   } else {
-    # proportional weights, by iterative reweighting from the unweighted fit
-    mod_ols <- stats::lm(formula = lm_modform, data = qh_fit)
-
-    # create model formula for nls fit
-    nls_modform <- "discharge ~ b0 + b1*stage"
-    for (i in seq_len(degree)[-1]) {
-      nls_modform <- paste0(nls_modform, " + b", i, "*stage^", i)
-    }
-    nls_modform <- stats::as.formula(nls_modform)
-
-    # starting values from the unweighted fit
-    startlist <- as.list(unname(stats::coef(mod_ols)))
-    names(startlist) <- paste0("b", 0:degree)
-
-    fit_fun <- function(wts, start) {
-      stats::nls(
-        formula = nls_modform,
-        weights = wts,
-        data = cbind(qh_fit, wts = wts),
-        start = start
-      )
-    }
-    res <- reweight_in_rounds(
-      fit_fun,
-      yp = as.numeric(stats::predict(mod_ols)),
-      start = startlist,
-      tol = weighting$tol,
-      maxiter = weighting$maxiter
+    # weights that are known, the reciprocals of the variances: one
+    # weighted fit
+    wts <- if (variance$type == "const") 1 else 1 / variance$values
+    wts <- rep_len(wts, length(discharge))
+    model <- stats::lm(
+      lm_formula,
+      data = cbind(gaugings, wts = wts),
+      weights = wts
     )
-    mod_poly <- res$model
-    wts <- res$weights
-    irls <- res$irls
-    mod_sum <- summary(mod_poly)
   }
-  if (wts_code == "none") {
-    wts <- rep(1, length(discharge))
-  }
-  coefs <- unname(stats::coef(mod_poly))
-  pars <- as.list(coefs)
-  names(pars) <- paste0("b", 0:degree)
-  qh <- tibble::as_tibble(qh)
-  outlist <- list(
-    gaugings = qh,
-    curve_parameters = pars,
-    settings = list(degree = degree, variance = weighting),
-    weights_used = wts,
-    irls = irls,
-    variance = weighting,
-    rse = mod_sum$sigma,
-    model = mod_poly
+  structure(
+    list(
+      call = sys.call(),
+      gaugings = tibble::as_tibble(gaugings),
+      curve_parameters = stats::setNames(
+        as.list(unname(stats::coef(model))),
+        names
+      ),
+      settings = settings,
+      weights_used = wts,
+      irls = irls,
+      variance = variance,
+      rse = summary(model)$sigma,
+      model = model
+    ),
+    class = c("rc_poly", "rating_curve")
   )
-  structure(outlist, class = c("rc_poly", "rating_curve"))
-}
-
-
-#' Predict method for rc_poly objects
-#'
-#' @inheritParams predict.rc_powerlaw
-#' @inheritSection predict.rc_powerlaw What the limits assume
-#' @param object An rc_poly object.
-#' @export
-predict.rc_poly <- function(
-  object,
-  ...,
-  new_stage = NULL,
-  conflev = NULL,
-  predlev = NULL
-) {
-  rlang::check_dots_empty()
-  checkmate::assert_number(conflev, null.ok = TRUE, lower = 0, upper = 1)
-  checkmate::assert_number(predlev, null.ok = TRUE, lower = 0, upper = 1)
-  predlim <- !is.null(predlev)
-  conflim <- !is.null(conflev)
-  wts_code <- object$settings$variance$type
-  if (predlim && wts_code == "spec") {
-    message("Note: prediction limits cannot be computed for specified weights")
-  }
-  stage <- if (is.null(new_stage)) stage_grid(object) else new_stage
-  checkmate::assert_numeric(stage, min.len = 1, finite = TRUE)
-  stage_df <- data.frame(stage = stage)
-  mod <- object[["model"]]
-  yvec <- unname(stats::predict(mod, newdata = stage_df))
-  out_df <- data.frame(stage = stage, fit = yvec)
-  if (conflim) {
-    if (wts_code != "prop") {
-      ci_mat <- stats::predict(
-        mod,
-        newdata = stage_df,
-        interval = "confidence",
-        level = conflev
-      )
-    } else {
-      # proportional weights: the same limits as for rc_powerlaw()
-      ci_mat <- nlspw_limits(
-        mod,
-        type = "confidence",
-        level = conflev,
-        stage = stage
-      )
-    }
-    ci_mat <- ci_mat[, c("lwr", "upr"), drop = FALSE]
-    colnames(ci_mat) <- paste0("ci_", colnames(ci_mat))
-    out_df <- cbind(out_df, as.data.frame(ci_mat))
-  }
-  # Under "spec" weights the observation variances are supplied rather than
-  # estimated, so a new observation's scatter is not identified. Return the
-  # columns as NA rather than dropping them, so that the set of columns
-  # depends only on what was asked for.
-  if (predlim && wts_code == "spec") {
-    out_df$pi_lwr <- NA_real_
-    out_df$pi_upr <- NA_real_
-  }
-  if (predlim && wts_code != "spec") {
-    if (wts_code == "none") {
-      pi_mat <- stats::predict(
-        mod,
-        newdata = stage_df,
-        interval = "prediction",
-        level = predlev
-      )
-    } else if (wts_code == "prop") {
-      # proportional weights: the same limits as for rc_powerlaw()
-      pi_mat <- nlspw_limits(
-        mod,
-        type = "prediction",
-        level = predlev,
-        stage = stage
-      )
-    }
-    pi_mat <- pi_mat[, c("lwr", "upr"), drop = FALSE]
-    colnames(pi_mat) <- paste0("pi_", colnames(pi_mat))
-    out_df <- cbind(out_df, as.data.frame(pi_mat))
-  }
-  out_df <- tibble::as_tibble(out_df)
-  out_df
 }

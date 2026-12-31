@@ -1,0 +1,514 @@
+---
+title: "A rating curve from data only"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{A rating curve from data only}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  fig.width = 6,
+  fig.height = 4.2,
+  out.width = "100%"
+)
+has_rbam <- requireNamespace("RBaM", quietly = TRUE)
+set.seed(1)
+```
+
+A rating curve turns a river's stage (its water level) into discharge
+(its flow). This vignette makes one from start to finish, using nothing
+but gaugings: occasions when both were measured. The steps are the ones
+you would follow with your own station:
+
+1. get the gaugings into R, and look at them;
+2. choose which gaugings the curve should be fitted to;
+3. fit the curve;
+4. check it;
+5. use it: make a rating table, and turn a stage record into discharge,
+   with limits that say how sure the curve is.
+
+The last section lists other things the package can do, for when the
+plain analysis does not suit your station. If you also know something
+of the channel or the structure that controls the flow,
+`vignette("bayesian")` makes the same analysis with that knowledge
+brought in.
+
+```{r setup}
+library(CSHShydRometry)
+```
+
+## Your gaugings
+
+Gaugings usually arrive as a spreadsheet or a CSV file, with a row for
+each gauging. Read yours into a data frame:
+
+```{r, eval = FALSE}
+gaugings <- read.csv("my-gaugings.csv")
+gaugings$date <- as.Date(gaugings$date)
+```
+
+A gauging needs a stage and a discharge. Its date is worth having too:
+two of the checks below use it. The columns can have any names, and the
+measurements any units, as long as they are the same throughout.
+
+This vignette uses the gaugings that come with the package, from the
+Thompson River near Spences Bridge, British Columbia (Water Survey of
+Canada station 08LF051). Stage is in metres and discharge in cubic
+metres per second.
+
+```{r}
+thompson
+```
+
+## A first look
+
+Always plot the gaugings before fitting anything. Rating curves are
+drawn with stage on the vertical axis:
+
+```{r}
+plot(
+  stage ~ discharge,
+  data = thompson,
+  xlab = "Discharge (m³/s)",
+  ylab = "Stage (m)"
+)
+```
+
+Look for gaugings that sit apart from the rest, which may be mistakes
+(`vignette("screening")` is about those), and for a bend, which may mean
+that the control changes at some stage. Here the `r nrow(thompson)`
+gaugings, made from `r format(min(thompson$date), "%Y")` to
+`r format(max(thompson$date), "%Y")`, lie close to one smooth curve.
+
+## Has the rating shifted?
+
+A rating curve describes the river while its channel stays the same.
+Channels change, through erosion, deposition or work on the control, and
+when they do, the rating shifts: the same stage no longer means the same
+discharge. A curve should be fitted to gaugings from one stable period,
+so the first job is to find out whether these 30 years are one.
+
+To see a shift, compare every gauging with a single reference curve, in
+date order. `rc_loess()` makes a good reference: it draws a smooth curve
+through the gaugings without assuming any formula for it, so what is
+left over is about when a gauging was made, not about the curve's shape.
+Give the fit the `date` of each gauging, and `plot_time()` draws its
+departures from the curve over time:
+
+```{r}
+reference <- rc_loess(
+  discharge,
+  stage,
+  data = thompson,
+  date = date
+)
+plot_time(reference, what = "percent", colour_by = "month")
+```
+
+If the rating had held still, the points would scatter evenly about
+zero throughout. They do not. The gaugings run above the curve in the
+1990s, below it through the 2000s, above it again from 2010, below it
+from 2018, and above it since 2023. Each run lasts years, and the steps
+between them are of 5% or so: the rating has shifted several times.
+
+The colours show the month of each gauging. They are there to tell a
+shift from a seasonal effect, such as ice or weed growth, which would
+put the same colours on the same side of the curve every year. Here the
+colours are mixed within each run, so the season is not the cause.
+
+For a rating to use now, take the most recent stable period: the
+gaugings since the start of 2023.
+
+```{r}
+recent <- subset(thompson, date >= as.Date("2023-01-01"))
+nrow(recent)
+range(recent$stage)
+```
+
+(The first two gaugings of 2023 lie on the reference curve, not above
+it. They are the lowest stages on record, where the reference curve has
+nothing else to follow, so they would lie on it whatever the rating had
+done. Whether they belong with the rest is checked below.)
+
+Two things about these `r nrow(recent)` gaugings are worth keeping in
+mind. They reach a stage of `r round(max(recent$stage), 2)` m, where the
+river has been gauged as high as `r round(max(thompson$stage), 2)` m, so
+the curve will not have been tested at the highest flows. And the Water
+Survey still marks them as provisional (the `approval` column), so they
+may be revised.
+
+## Fitting the curve
+
+The usual rating curve is a power law,
+
+$$
+Q = a (h - c)^b,
+$$
+
+where $Q$ is the discharge and $h$ the stage. It has three parameters:
+the coefficient $a$, the exponent $b$, and the offset $c$, which is the
+stage at which the flow would stop. `rc_powerlaw()` estimates them from
+the gaugings:
+
+```{r}
+fit <- rc_powerlaw(discharge, stage, data = recent, date = date)
+fit
+```
+
+Read the printed fit from the top.
+
+**The curve.** The offset is `r round(coef(fit)[["c"]], 2)`: the flow
+would stop with the water `r abs(round(coef(fit)[["c"]], 2))` m below
+the gauge's zero. The exponent is `r round(coef(fit)[["b"]], 2)`.
+Hydraulics gives exponents of about 1.5 for a weir and 1.7 to 2.7 for a
+channel, depending on its shape, so this one is believable. An exponent
+far outside that range would be a warning that the curve is following
+the scatter of the gaugings and not the river, and the fit would end
+with a note saying so.
+
+The standard errors say how well each parameter is pinned down. Do not
+read them as the uncertainty of the curve: the three parameters can
+stand in for one another, so each can be uncertain where the curve is
+not. The curve's own uncertainty comes later.
+
+**The scatter.** The fit takes the gaugings to scatter about the curve
+in proportion to the flow, which is how gaugings usually behave: a
+measurement of 2000 m³/s is out by more cubic metres per second than
+one of 200. The `scale` is that proportion, so a gauging here has a
+standard deviation of about `r round(100 * coef(fit, "variance"), 1)`%
+of the flow.
+
+**The last line** says how far the gaugings depart from the curve,
+typically, in percent.
+
+## Checking the fit
+
+A curve can be fitted to any gaugings. Four plots say whether this one
+deserves to be used.
+
+**Does the curve follow the gaugings?**
+
+```{r}
+plot(fit)
+```
+
+**Is the curve the right shape?** Plot the departures from the curve, in
+percent, against stage:
+
+```{r}
+plot(fit, what = "percent")
+```
+
+Look for a pattern: departures that are all positive over one range of
+stage and all negative over another say that the river does not follow
+a single power law, and that a curve in two segments may be needed
+(see the last section). Here there is none, and no gauging is more than
+`r ceiling(max(abs(residuals(fit, type = "percent"))))`% from the curve.
+
+**Is the scatter as assumed?** The scaled residuals are the departures
+divided by the standard deviation the fit gives each gauging. If the
+scatter really is proportional to the flow, they are equally spread at
+every stage, and close to a normal distribution, which `qqnorm()`
+checks:
+
+```{r}
+plot(fit, what = "scaled")
+qqnorm(fit)
+```
+
+With `r nrow(recent)` gaugings these two plots can only catch something
+gross, such as scatter that fans out to one side, or one gauging far
+from the line. Nothing of the kind shows.
+
+**Has the rating held still?** The same plot over time as before, now
+for the gaugings and the curve fitted to them:
+
+```{r}
+plot_time(fit, what = "percent")
+```
+
+No drift or step shows within the period, and the two gaugings of early
+2023 sit with the rest. To see the shift that came before, draw the
+gaugings of the previous five years against this curve. They were not
+used in the fit, so they go in as new gaugings, and are drawn as
+triangles:
+
+```{r}
+earlier <- subset(
+  thompson,
+  date >= as.Date("2018-01-01") & date < as.Date("2023-01-01")
+)
+plot_time(
+  fit,
+  what = "percent",
+  new_data = earlier,
+  new_stage = stage,
+  new_discharge = discharge,
+  new_date = date
+)
+```
+
+Nearly all of them lie below the curve, most by several percent: the
+river carried less water at a given stage then than it does now. This is
+also the way to check gaugings made after a curve was fitted, to see
+whether it still holds; `vignette("uncertainty")` takes that further.
+
+## Using the curve
+
+### A rating table
+
+`rating_table()` tabulates the curve, by default in steps of 0.01 of
+stage, from the round stage at or just below the lowest gauging to a
+fifth of the gauged range above the highest:
+
+```{r}
+rating <- rating_table(fit)
+rating
+tail(rating, 3)
+```
+
+The column `extrapolated` marks the stages outside the gaugings. The
+curve is drawn there all the same, but no gauging says it is right, and
+above the highest gauging the channel may spill onto a floodplain, or
+another control may take over. Treat those rows with care. The table is
+a data frame, and can be written to a file for use elsewhere:
+
+```{r, eval = FALSE}
+write.csv(rating, "rating-table.csv", row.names = FALSE)
+```
+
+### Discharge from a stage record
+
+`predict()` gives the discharge at any stages, and can take them from a
+data frame. `thompson_full` holds every field visit to the station, most
+of which recorded only the stage. Here are the visits of the period,
+with the discharge the curve gives at each and its 95% confidence
+limits:
+
+```{r}
+visits <- subset(
+  thompson_full,
+  datetime >= as.POSIXct("2023-01-01", tz = "UTC")
+)
+flow <- predict(fit, stage, new_data = visits, conflev = 0.95)
+flow$datetime <- visits$datetime
+flow
+```
+
+There is a row for each stage, in the order given, so the result lines
+up with the record:
+
+```{r}
+plot(
+  fit ~ datetime,
+  data = flow,
+  type = "b",
+  xlab = "Date",
+  ylab = "Discharge (m³/s)"
+)
+```
+
+Some of the visits were at stages beyond the gaugings, as `extrapolated`
+shows:
+
+```{r}
+subset(flow, extrapolated)
+```
+
+### How sure is the curve?
+
+Two kinds of limits answer two different questions.
+
+- *Confidence limits* are for the curve: the range the river's average
+  discharge at a stage is likely to lie in. Use them for the uncertainty
+  of a discharge read off the curve.
+- *Prediction limits* are for a single new gauging at that stage. They
+  are wider, because a gauging scatters about the curve. Use them to
+  judge whether a new gauging agrees with the curve.
+
+Ask `predict()` for either by its level, or `plot()` to draw them:
+
+```{r}
+predict(fit, c(1, 4, 6), conflev = 0.95, predlev = 0.95)
+plot(fit, conflev = 0.95, predlev = 0.95)
+```
+
+The limits rest on what the fit assumes: that the river follows one
+power law, that the gaugings scatter as the checks above suggested, and
+that the rating does not shift. They widen beyond the gaugings, but they
+cannot know of a change of control up there. `vignette("uncertainty")`
+explains what the limits mean, where they mislead, and how to use them
+to check new gaugings.
+
+## Other things you can do
+
+The analysis above is the plain case: one stable period, one power law,
+scatter proportional to the flow. Each of the following changes one part
+of it.
+
+### A known offset
+
+If the stage of zero flow is known, say from a survey of the control,
+give it as `offset`, and only the coefficient and exponent are
+estimated. This is the cure when gaugings are too few, or cover too
+narrow a range of stage, to say where the flow would stop:
+
+```{r}
+rc_powerlaw(discharge, stage, data = recent, offset = -1.3)
+```
+
+Only do this with an offset from outside the gaugings. Fixing it at the
+value a first fit estimated leaves the curve unchanged and makes its
+limits too narrow.
+
+### Other kinds of scatter
+
+The `variance` argument says how the gaugings scatter about the curve,
+and each gauging is weighted accordingly. The default, `var_prop()`, is
+scatter proportional to the flow. `var_const()` takes the scatter to be
+the same at every flow, which is ordinary least squares; the largest
+flows then decide the curve, and low stages can be fitted poorly:
+
+```{r}
+fit_const <- rc_powerlaw(
+  discharge,
+  stage,
+  data = recent,
+  variance = var_const()
+)
+coef(fit)
+coef(fit_const)
+```
+
+`var_power()` and `var_linear()` estimate how the scatter grows with the
+flow, at the cost of a parameter or two, which few gaugings may not
+support. If your gaugings come with a reported uncertainty each, give it
+as `measurement_sd`, and the scheme then describes only the scatter
+beyond it; the two-segment example below does so. See `?variance`.
+
+### The log scale
+
+Taking logs turns the power law into a straight line in $\log(h - c)$,
+and `rc_powerlaw_log()` fits it there. Equal scatter on the log scale is
+scatter proportional to the flow, so it suits the same gaugings as the
+default above:
+
+```{r}
+fit_log <- rc_powerlaw_log(discharge, stage, data = recent)
+coef(fit_log)
+```
+
+The two fits differ in what the curve estimates. On the original scale
+it is the average discharge at a stage; on the log scale it is the
+geometric mean, which is a little lower: by about 0.5% when the scatter
+is 10% of the flow, and 2% when it is 20%. If the discharge record will
+be summed or averaged, into daily means, volumes or loads, use the
+original scale, as that shortfall does not average out.
+
+### Curves that are not power laws
+
+`rc_poly()` fits a polynomial in stage, and `rc_loess()` the smooth
+curve used above to look for shifts. They can follow gaugings that no
+power law fits, but nothing in the hydraulics says a rating has their
+form, so they need gaugings throughout the range of stage and should not
+be used beyond it. A polynomial in particular can turn and fall as the
+stage rises; printing the fit and `rating_table()` warn when it does.
+
+```{r}
+fit_cubic <- rc_poly(discharge, stage, data = recent, degree = 3)
+```
+
+Every fit has the same `predict()`, returning the same columns, so
+curves from different fits can be compared or stacked:
+
+```{r}
+at <- c(1, 4, 6)
+rbind(
+  predict(fit, at, conflev = 0.95),
+  predict(fit_log, at, conflev = 0.95),
+  predict(fit_cubic, at, conflev = 0.95)
+)
+```
+
+### A curve in two segments
+
+Where the control changes as the river rises, for example when the
+water tops a riffle or spills out of the channel, one power law is not
+enough: the departures plotted against stage bend. `rc_powerlaw2()` fits
+two power laws that meet at a breakpoint stage, which it estimates.
+
+The Ardèche at Sauze, from the RBaM package, is such a river. `sauze()`
+fetches its gaugings. Each comes with a standard uncertainty, in cubic
+metres per second, which goes in as `measurement_sd`:
+
+```{r, eval = has_rbam}
+sauze <- sauze()
+fit2 <- rc_powerlaw2(
+  discharge,
+  stage,
+  data = sauze,
+  measurement_sd = uncertainty_sd
+)
+fit2
+```
+
+Below the breakpoint `k` the curve is the power law
+$a_1 (h - c_1)^{b_1}$. Above it, by default, a second power law
+$a_2 (h - c_2)^{b_2}$ takes over, with $a_2$ set so that the two meet.
+The scatter estimated here is what the reported uncertainties do not
+account for.
+
+```{r, eval = has_rbam}
+plot(fit2)
+abline(h = coef(fit2)[["k"]], lty = 3)
+```
+
+A two-segment curve has twice the parameters, and asks much more of the
+gaugings. Read the printed fit critically: exponents far from the 1.5 to
+2.7 of weirs and channels, or standard errors as large as the estimates,
+say the gaugings do not support two segments. Three things help:
+
+- The fit tries several starting breakpoints and keeps the best;
+  `fit2$breakpoint_search` shows what each led to.
+- If the breakpoint is known from the site, give it as `breakpoint`.
+- `combine` sets how the segments combine above the breakpoint: the
+  upper one replaces the lower (`"replace"`, the default), adds to the
+  discharge the lower one carried at the breakpoint (`"add"`), or adds
+  to a lower one that goes on rising (`"growing"`), as when a floodplain
+  floods beside a channel. See `?rc_powerlaw2`.
+
+### Bootstrap limits
+
+The limits above come from a formula that approximates the curve by a
+straight line in its parameters. The bootstrap is a check on them that
+needs no such approximation: it refits the curve to many resamples of
+the gaugings and looks at the spread of the results. It takes longer,
+and is random, so set a seed to get the same limits again:
+
+```{r}
+set.seed(1)
+predict(fit, c(1, 4, 6), conflev = 0.95)
+predict(fit, c(1, 4, 6), conflev = 0.95, method = method_boot(B = 500))
+```
+
+For a two-segment curve the bootstrap is the method to use near the
+breakpoint, where the formula is unreliable. `vignette("uncertainty")`
+shows why.
+
+### Gaugings of no flow
+
+A gauging with a discharge of zero is used by the power-law fits, and
+tells them the flow has stopped at its stage. See "Gaugings of no flow"
+in `?rc_powerlaw`.
+
+### Hydraulic knowledge
+
+Everything here used the gaugings alone. If you know the kind of
+control, its width, or roughly where the flow stops, a Bayesian fit can
+use that too, which helps most when gaugings are few or the curve must
+reach beyond them. `vignette("bayesian")` goes through it with the same
+gaugings.

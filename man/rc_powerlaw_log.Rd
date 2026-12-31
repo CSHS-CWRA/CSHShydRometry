@@ -9,8 +9,10 @@ rc_powerlaw_log(
   stage,
   ...,
   data = NULL,
+  date = NULL,
+  na_action = c("error", "drop"),
   offset = NULL,
-  control = stats::nls.control(maxiter = 1000, tol = 1e-06)
+  nls_control = stats::nls.control(maxiter = 1000, tol = 1e-06)
 )
 }
 \arguments{
@@ -26,11 +28,21 @@ to be named in full.}
 \item{data}{Optional data frame in which \code{discharge} and \code{stage} are
 evaluated.}
 
+\item{date}{Optionally, the date of each gauging: a vector of dates or
+date-times, or a column of \code{data}. It plays no part in the fit, and
+is kept with the gaugings, so that \code{\link[=plot_time]{plot_time()}} can show residuals
+over time and \link[=plot.rating_curve]{plot()} can colour the gaugings by
+month.}
+
+\item{na_action}{What to do with a gauging whose stage or discharge is
+missing: \code{"error"} (the default) stops, and says how many there are;
+\code{"drop"} fits without them, and says so in a message.}
+
 \item{offset}{The offset, \eqn{c} in the formula: \code{NULL} (the default) to
 estimate it, or a known value, below every gauged stage, to hold it
 fixed.}
 
-\item{control}{Settings for \code{\link[stats:nls]{stats::nls()}}, as from \code{\link[stats:nls.control]{stats::nls.control()}}.
+\item{nls_control}{Settings for \code{\link[stats:nls]{stats::nls()}}, as from \code{\link[stats:nls.control]{stats::nls.control()}}.
 Used only when the offset is estimated.}
 }
 \value{
@@ -46,6 +58,19 @@ scale means the scatter in discharge is proportional to the flow, and the
 back-transformed curve estimates the geometric mean discharge at each stage
 (also the median, when the scatter on the log scale is symmetric).
 }
+\section{What the curve estimates}{
+
+The geometric mean is below the arithmetic mean, by a factor that grows
+with the scatter: about 0.05\% when the scatter is 3\% of the discharge,
+0.5\% when it is 10\%, and 2\% when it is 20\%. If the discharge record will
+be summed or averaged, as for daily means, volumes or loads, the
+arithmetic mean is the one wanted, because the shortfall is the same at
+every time step and does not average out. Fit on the original scale
+instead, with \code{rc_powerlaw(variance = "prop")}, which assumes the same
+scatter, or use \code{a_corrected} (see "Value"). For one discharge at one
+time, the geometric mean is a fair typical value.
+}
+
 \section{The offset}{
 
 \eqn{c} is the offset: for a single power law, the stage at which the flow
@@ -61,12 +86,19 @@ uncertainty in \eqn{c} is left out.
 
 \section{Variance}{
 
-There is no \code{variance} argument. Equal scatter on the log scale already
+There is no \code{variance} argument, and no \code{measurement_sd}. Equal scatter on the log scale already
 means a standard deviation proportional to the flow, which is usually why
 one would model the variance of a fit on the original scale, so it is not
 implemented here. Taking logs does not always even out the scatter
 completely, though, and a variance scheme on the log scale could still be
 useful; check the residuals of the fit.
+}
+
+\section{Gaugings of no flow}{
+
+A gauging with a discharge of zero has no logarithm, and is exact on
+this scale: it holds the offset at or above its stage. See "Gaugings
+of no flow" in \code{\link[=rc_powerlaw]{rc_powerlaw()}}.
 }
 
 \examples{
@@ -86,4 +118,8 @@ fixed <- rc_powerlaw_log(
   offset = fit$curve_parameters$c
 )
 predict(fixed, new_stage = c(1, 3, 6), conflev = 0.95)
+}
+\seealso{
+\link[=predict.rating_curve]{predict()} for discharge at given stages,
+with confidence and prediction limits.
 }

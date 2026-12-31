@@ -7,42 +7,126 @@
 \usage{
 \method{fitted}{rating_curve}(object, ...)
 
-\method{residuals}{rating_curve}(object, ..., type = c("difference", "scaled"))
+\method{residuals}{rating_curve}(
+  object,
+  ...,
+  type = c("difference", "scaled", "percent", "percentile"),
+  new_data = NULL,
+  new_stage = NULL,
+  new_discharge = NULL,
+  new_measurement_sd = 0
+)
 }
 \arguments{
 \item{object}{A rating curve fit.}
 
 \item{...}{Must be empty.}
 
-\item{type}{The type of residual: \code{"difference"} (the default) or
-\code{"scaled"}.}
+\item{type}{The type of residual: \code{"difference"} (the default),
+\code{"scaled"}, \code{"percent"} or \code{"percentile"}.}
+
+\item{new_data}{Optional data frame in which \code{new_stage},
+\code{new_discharge} and \code{new_measurement_sd} are evaluated.}
+
+\item{new_stage, new_discharge}{<\code{\link[rlang:args_data_masking]{data-masking}}> The stage and discharge
+of gaugings the curve was not fitted to, to get their residuals
+instead; see "New gaugings". Vectors, or expressions evaluated in
+\code{new_data}, such as column names.}
+
+\item{new_measurement_sd}{<\code{\link[rlang:args_data_masking]{data-masking}}>
+The standard deviation of the measurement error of each new
+gauging's discharge, in the units of discharge: one value for every
+new gauging or one for each. The default, 0, adds none. It widens
+the spread that \code{"scaled"} and \code{"percentile"} residuals are measured
+against; see "New gaugings".}
 }
 \value{
-A numeric vector, one value per gauging in \code{object$gaugings}.
+A numeric vector, one value per gauging in \code{object$gaugings}, or
+per new gauging. A scaled or percent residual is \code{NaN} where there is
+nothing to scale by: at a gauging of no flow that the curve fits
+exactly.
 }
 \description{
 The fitted discharge at each gauging, and the residuals: the gaugings'
 departures from the curve.
 }
 \details{
-Residuals are calculated on the scale the model is fitted on: the log
-scale for \code{\link[=rc_powerlaw_log]{rc_powerlaw_log()}}, and discharge, in cubic meters per second,
-for every other fit. Nothing is transformed back. The \code{type} of residual
-is one of:
+Residuals are calculated on the scale the model is fitted on, apart from
+the \code{"percent"} type: the log scale for \code{\link[=rc_powerlaw_log]{rc_powerlaw_log()}}, and
+discharge, in its own units, for every other fit. Nothing is
+transformed back. The \code{type} of residual is one of:
 \itemize{
 \item \code{"difference"}: observed minus fitted, so \code{log(observed) - log(fitted)}
 for \code{\link[=rc_powerlaw_log]{rc_powerlaw_log()}}.
 \item \code{"scaled"}: the difference divided by the standard deviation the fit's
 variance scheme gives at that stage (also known as Pearson
 residuals). Use these to check the variance scheme: if it is right,
-they spread about equally at every stage.
+they spread about equally at every stage. \code{\link[=qqnorm]{qqnorm()}} plots them
+against a normal distribution.
+\item \code{"percent"}: the gauging's departure from the curve as a percentage of
+the fitted discharge, \code{100 * (observed - fitted) / fitted}. Unlike the
+other types, it is calculated on discharge whatever scale the model is
+fitted on, so it reads the same for every fit.
+\item \code{"percentile"}: where the gauging falls in the distribution the fit
+gives for a gauging at that stage, from 0 to 1: 0.5 is on the curve,
+and 0.975 is on the upper 95\% prediction limit. It is the scaled
+residual's position in a t distribution on the fit's residual degrees
+of freedom.
 }
 }
+\section{New gaugings}{
+
+With \code{new_stage} and \code{new_discharge}, the residuals are of gaugings the
+curve was not fitted to, about the fitted curve. Use them to check new
+gaugings against a curve: one that the curve describes has a percentile
+well inside 0 and 1.
+
+A new gauging differs from the fitted curve through its own scatter and
+through the uncertainty of the curve, which are independent, so that
+prediction variance = (standard error of the curve)^2 + (scatter of a
+gauging)^2. The \code{"scaled"} and \code{"percentile"} residuals of new gaugings
+use the prediction standard deviation, the one behind the prediction
+limits of \code{\link[=predict]{predict()}}, where those of the fitted gaugings use the
+scatter alone. The two are close among the gaugings, and differ beyond
+them, where the curve is less certain.
+
+\code{new_measurement_sd} is the standard deviation of each new gauging's
+measurement error. It adds, as a variance, to the spread that the
+\code{"scaled"} and \code{"percentile"} residuals are measured against, so a
+gauging that is poorly measured is allowed to lie further from the
+curve.
+
+One new gauging says little: one in twenty lies outside 95\% limits by
+chance. A pattern says more. Several on one side of the curve at every
+stage suggest the rating has shifted; departures that begin at some
+stage and grow above it suggest a change of control.
+}
+
 \examples{
-fit <- rc_powerlaw(discharge, stage, data = thompson, variance = "prop")
+fit <- rc_powerlaw(discharge, stage, data = thompson)
 head(fitted(fit))
 head(residuals(fit))
 
 # the residuals in standard deviations, to check the variance scheme
-qqnorm(residuals(fit, type = "scaled"))
+head(residuals(fit, type = "scaled"))
+
+# each gauging's departure from the curve, in percent
+head(residuals(fit, type = "percent"))
+
+# Checking later gaugings against a curve fitted to earlier ones
+early <- subset(thompson, date < as.Date("2015-01-01"))
+late <- subset(thompson, date >= as.Date("2015-01-01"))
+fit_early <- rc_powerlaw(
+  discharge,
+  stage,
+  data = early,
+  variance = "prop"
+)
+residuals(
+  fit_early,
+  type = "percentile",
+  new_data = late,
+  new_stage = stage,
+  new_discharge = discharge
+)
 }

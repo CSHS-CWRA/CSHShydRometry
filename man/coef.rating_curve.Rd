@@ -2,27 +2,70 @@
 % Please edit documentation in R/rating-curve.R
 \name{coef.rating_curve}
 \alias{coef.rating_curve}
-\alias{coef.rc_2seg_powerlaw}
+\alias{coef.rc_powerlaw2}
+\alias{vcov.rating_curve}
+\alias{nobs.rating_curve}
 \title{Estimated parameters of a rating curve}
 \usage{
-\method{coef}{rating_curve}(object, ...)
+\method{coef}{rating_curve}(object, component = c("curve", "variance"), ...)
 
-\method{coef}{rc_2seg_powerlaw}(object, ...)
+\method{coef}{rc_powerlaw2}(object, component = c("curve", "variance"), ...)
+
+\method{vcov}{rating_curve}(object, ...)
+
+\method{nobs}{rating_curve}(object, ...)
 }
 \arguments{
 \item{object}{A rating curve fit.}
 
+\item{component}{Which parameters to give: those of the \code{"curve"}, the
+default, or those of the \code{"variance"}, which say how the gaugings
+scatter about the curve. They carry the names that printing the fit
+shows them under; see "The estimates" in \link{variance}.}
+
 \item{...}{Ignored.}
 }
 \value{
-A named numeric vector; empty for \code{\link[=rc_loess]{rc_loess()}}.
+\code{coef()}: a named numeric vector; empty for \code{\link[=rc_loess]{rc_loess()}}.
+\code{vcov()}: a matrix with a row and a column for each parameter.
+\code{nobs()}: a whole number.
 }
 \description{
-The contents of \code{object$curve_parameters} as a flat named numeric vector. For a
-single-segment curve the names are those of \code{curve_parameters}; for a multi-segment
-curve they carry the segment number, as in the model formula (\code{a1}, \code{b2},
-\code{k}, ...).
+\code{coef()} gives the estimated parameters of the curve, the contents of
+\code{object$curve_parameters}, as a flat named numeric vector. For a
+single-segment curve the names are those of \code{curve_parameters}; for a
+multi-segment curve they carry the segment number, as in the model
+formula (\code{a1}, \code{b2}, \code{k}, ...), in the order of the lower segment, the
+upper segment and the breakpoint. \code{coef(fit, "variance")} gives the
+estimated parameters of the scatter instead.
+}
+\details{
+\code{vcov()} gives the variances and covariances of the curve's
+parameters, whose diagonal holds the squares of the standard errors
+that printing a fit shows. Some have none, and are \code{NA}:
+\itemize{
+\item a parameter held at a number, such as a given \code{offset};
+\item the breakpoint \code{k} of a least-squares two-segment fit: the curve has
+a corner there, and the approximation behind the standard errors
+does not hold for it. Use \code{predict(method = "boot")} for limits near
+the breakpoint;
+\item the parameter of a least-squares two-segment fit that is not
+estimated but follows from the others: \code{a2} under
+\code{combine = "replace"}, the value at which the segments meet at the
+breakpoint, and \code{c2} under \code{"add"} and \code{"growing"}, which is \code{k}.
+}
+
+For a Bayesian fit they are those of the posterior draws.
+
+\code{nobs()} gives the number of gaugings the curve was fitted to.
 }
 \examples{
-coef(rc_powerlaw(discharge, stage, data = thompson))
+fit <- rc_powerlaw(discharge, stage, data = thompson)
+coef(fit)
+coef(fit, "variance")
+
+# standard errors
+sqrt(diag(vcov(fit)))
+
+nobs(fit)
 }

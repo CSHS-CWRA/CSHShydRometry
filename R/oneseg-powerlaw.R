@@ -6,6 +6,13 @@
 #' original scale of discharge, with the scatter of the gaugings modelled as
 #' set by `variance`. The curve estimates the mean discharge at each stage.
 #'
+#' The fit needs somewhere to start. It starts with the offset a little
+#' below the lowest gauging, and if it fails from there, tries once more
+#' from the offset that suits the gaugings best on the log-log scale. If
+#' that fails too, the error says what the gaugings show: most often that
+#' they are too few, or cover too narrow a range of stage, to say where
+#' the flow would stop. Giving `offset` is the cure where it is known.
+#'
 #' @section The offset:
 #' \eqn{c} is the offset: for a single power law, the stage at which the flow
 #' would stop. It is estimated unless it is given, through `offset`, say from
@@ -20,323 +27,258 @@
 #'   or an expression evaluated in `data`, such as a column name.
 #' @param data Optional data frame in which `discharge` and `stage` are
 #'   evaluated.
+#' @param date Optionally, the date of each gauging: a vector of dates or
+#'   date-times, or a column of `data`. It plays no part in the fit, and
+#'   is kept with the gaugings, so that [plot_time()] can show residuals
+#'   over time and [plot()][plot.rating_curve] can colour the gaugings by
+#'   month.
+#' @param na_action What to do with a gauging whose stage, discharge or
+#'   `measurement_sd` is missing: `"error"` (the default) stops, and says
+#'   how many there are; `"drop"` fits without them, and says so in a
+#'   message.
+#' @param measurement_sd <[`data-masking`][rlang::args_data_masking]> The
+#'   standard deviation of the measurement error of each gauging's
+#'   discharge, in the units of discharge: one value for every gauging or
+#'   one for each. It may be an expression evaluated in `data`, such as a
+#'   column name. With the default, 0, `variance` describes all of the
+#'   scatter. See "Measurement uncertainty" in [variance].
 #' @param ... Must be empty. Present so that every argument after it has
 #'   to be named in full.
-#' @param variance `r lifecycle::badge("experimental")` How the variance of
-#'   the gaugings about the curve is modelled: `var_none()` (or `"none"`, the default), `var_prop()` (or
-#'   `"prop"`), `var_power()` (or `"power"`), or `var_spec()` with the
-#'   variances. See [variance].
+#' @param variance `r lifecycle::badge("experimental")` How the gaugings
+#'   scatter about the curve, beyond any `measurement_sd`: `var_prop()`
+#'   (or `"prop"`, the default), `var_const()` (or `"const"`),
+#'   `var_linear()` (or `"linear"`) or `var_power()` (or `"power"`).
+#'   `var_power()` with `measurement_sd` is an error, for now: a limit of
+#'   [nlme::gnls()], which fits it. See [variance].
 #' @param offset The offset, \eqn{c} in the formula: `NULL` (the default) to
-#'   estimate it, or a known value, below every gauged stage, to hold it
-#'   fixed.
-#' @param control Settings for [stats::nls()], as from [stats::nls.control()].
+#'   estimate it, or a known value, below every gauged stage with flow,
+#'   to hold it fixed.
+#' @param nls_control Settings for [stats::nls()], as from [stats::nls.control()].
+#' @section Gaugings of no flow:
+#' A gauging with a discharge of zero is used, and how depends on what the
+#' variance scheme says of the scatter where there is no flow.
+#'
+#' * Under [var_prop()] and [var_power()], and in [rc_powerlaw_log()], the
+#'   scatter is proportional to the flow, so at no flow there is none: the
+#'   gauging is exact. The curve must give no flow at its stage, which
+#'   puts the offset at or above it. If the gaugings with flow put the
+#'   offset lower, it is held at that stage, and has no standard error, as
+#'   when `offset` is given. The limits from [predict()] then carry no
+#'   uncertainty in the offset either. That is too sure: the gauging says
+#'   the flow stops at or above its stage, not exactly there, so the
+#'   limits at low stages are narrower than they should be. A gauging with
+#'   flow at or below a stage with none is then an error: one curve cannot
+#'   hold both.
+#' * Under [var_const()] and [var_linear()], and wherever
+#'   `measurement_sd` is given, there is scatter at no flow too, so the
+#'   gauging is one like any other. It draws the curve towards no flow at
+#'   its stage, without holding it there, and a gauging with flow below it
+#'   is no error.
+#'
+#' Either way the gauging is kept in the fit's `gaugings`, and drawn by
+#' [plot()][plot.rating_curve]. [rc_powerlaw2()] uses such a gauging the
+#' same way, for the offset of its lower segment; the Bayesian fits, as
+#' their own help says.
+#'
 #' @return An `rc_powerlaw` object; see [rating_curve] for its contents.
+#' @seealso [predict()][predict.rating_curve] for discharge at given stages,
+#'   with confidence and prediction limits.
 #' @examples
 #' fit <- rc_powerlaw(discharge, stage, data = thompson)
 #' predict(fit, new_stage = c(1, 3, 6), conflev = 0.95)
 #'
-#' # constant coefficient of variation instead of constant variance
-#' fit_prop <- rc_powerlaw(discharge, stage, data = thompson, variance = "prop")
-#' predict(fit_prop, new_stage = c(1, 3, 6), conflev = 0.95)
+#' # the same scatter at every flow, not scatter proportional to the flow
+#' fit_const <- rc_powerlaw(discharge, stage, data = thompson, variance = "const")
+#' predict(fit_const, new_stage = c(1, 3, 6), conflev = 0.95)
 #'
 #' # the offset known, say from a survey of the control
-#' rc_powerlaw(discharge, stage, data = thompson, variance = "prop", offset = -1.3)
+#' rc_powerlaw(discharge, stage, data = thompson, offset = -1.3)
+#'
+#' # the gaugings' reported uncertainties, where they have one: as
+#' # standard deviations, they are half the percentage of the discharge
+#' reported <- thompson[!is.na(thompson$uncertainty_pct), ]
+#' rc_powerlaw(
+#'   discharge,
+#'   stage,
+#'   data = reported,
+#'   measurement_sd = uncertainty_pct / 100 * discharge / 2
+#' )
 #' @export
 rc_powerlaw <- function(
   discharge,
   stage,
   ...,
   data = NULL,
-  variance = var_none(),
+  date = NULL,
+  na_action = c("error", "drop"),
+  measurement_sd = 0,
+  variance = var_prop(),
   offset = NULL,
-  control = stats::nls.control(maxiter = 1000, tol = 1e-6)
+  nls_control = stats::nls.control(maxiter = 1000, tol = 1e-6)
 ) {
-  ## error checks and warnings
-  # discharge and stage may use columns of `data`, or be vectors
+  # -- The arguments. `discharge`, `stage`, `measurement_sd` and `date`
+  # may be vectors, or use the columns of `data`.
+  check_data_not_first(rlang::enquo(discharge), "rc_powerlaw")
   rlang::check_dots_empty()
   checkmate::assert_data_frame(data, null.ok = TRUE)
+  rlang::check_required(discharge)
+  rlang::check_required(stage)
   discharge <- rlang::eval_tidy(rlang::enquo(discharge), data)
   stage <- rlang::eval_tidy(rlang::enquo(stage), data)
+  measurement_sd <- rlang::eval_tidy(rlang::enquo(measurement_sd), data)
+  date <- rlang::eval_tidy(rlang::enquo(date), data)
+  if (!is.null(date)) {
+    return(fit_keeping_dates(rc_powerlaw, as.list(environment())))
+  }
   checkmate::assert_numeric(discharge, min.len = 1L)
   checkmate::assert_numeric(stage, len = length(discharge))
   checkmate::assert_number(offset, null.ok = TRUE, finite = TRUE)
-  checkmate::assert_list(control, names = "named")
-  # the weighting scheme; specified weights are kept aligned with the
-  # gaugings that remain
-  weighting <- resolve_variance(
+  checkmate::assert_list(nls_control, names = "named")
+
+  # -- The gaugings with nothing missing, and the variance scheme, which
+  # holds their measurement uncertainties.
+  na_action <- rlang::arg_match(na_action)
+  measurement_sd <- check_measurement_sd(measurement_sd, length(discharge))
+  keep <- usable_gaugings(discharge, stage, measurement_sd, na_action)
+  variance <- resolve_variance(
     variance,
-    keep = stats::complete.cases(discharge, stage),
+    keep = keep,
     fitter = "rc_powerlaw",
-    power_ok = TRUE
+    power_ok = TRUE,
+    measurement_sd = measurement_sd
   )
-  # as given, for refitting; `weighting` may gain an estimate below
-  wts_given <- weighting
-  wts_code <- weighting$type
-  # the engine fits with weights, the reciprocals of the variances
-  wts <- if (weighting$type == "spec") 1 / weighting$values
+  discharge <- discharge[keep]
+  stage <- stage[keep]
+  check_discharge(discharge)
+  flowing <- discharge > 0
+  check_enough_gaugings(sum(flowing), if (is.null(offset)) 3L else 2L)
 
-  ## remove missing observations
-  qh <- drop_incomplete(discharge, stage)
-  discharge <- qh$discharge
-  stage <- qh$stage
-  if (!is.null(offset) && offset >= min(stage)) {
-    stop("`offset` must be below every gauged stage.", call. = FALSE)
+  # the arguments to fit these gaugings again with, as the bootstrap does
+  settings <- list(
+    variance = variance,
+    offset = offset,
+    nls_control = nls_control
+  )
+
+  # -- Fits made by fitting more than once, each time by this function:
+  # scatter estimated beside variances that are known, and gaugings of no
+  # flow taken as exact.
+  if (has_scatter(variance)) {
+    return(fit_with_scatter(rc_powerlaw, discharge, stage, settings))
+  }
+  if (any(!flowing) && variance$type %in% c("prop", "power")) {
+    # the scatter vanishes with the flow: a gauging of no flow is exact
+    return(fit_above_no_flow(rc_powerlaw, discharge, stage, settings))
+  }
+  if (!is.null(offset) && offset >= min(stage[flowing])) {
+    stop(
+      "`offset` must be below every gauged stage with flow.",
+      call. = FALSE
+    )
   }
 
-  ## the curve; a given offset enters it as a number, not a parameter
+  # -- The curve, which gives no flow at or below the offset. A given
+  # offset enters it as a number, not a parameter.
+  gaugings <- data.frame(discharge = discharge, stage = stage)
   formula <- if (is.null(offset)) {
-    discharge ~ a * (stage - c)^b
+    discharge ~ a * pmax(stage - c, 0)^b
   } else {
-    eval(bquote(discharge ~ a * (stage - .(offset))^b))
+    eval(bquote(discharge ~ a * pmax(stage - .(offset), 0)^b))
   }
-
-  ## generate starting values using lm on log-transformed data
-  cstart <- if (is.null(offset)) {
-    min(stage) - 0.1 * (max(stage) - min(stage))
-  } else {
-    offset
-  }
-  start_lm <- stats::lm(log(discharge) ~ log(stage - cstart))
-  astart <- unname(exp(start_lm$coefficients[1]))
-  bstart <- unname(start_lm$coefficients[2])
-  start <- list(a = astart, b = bstart)
-  if (is.null(offset)) {
-    start$c <- cstart
-  }
-  irls <- NULL
-
-  # use nls to determine optimal parameters - no weights or specified weights
-  if (wts_code %in% c("none", "spec")) {
-    if (wts_code == "none") {
-      wts <- rep(1, length(discharge))
-    }
-    checkmate::assert_numeric(wts, len = length(discharge), .var.name = "wts")
-    mod_nls <- stats::nls(
+  fit_nls <- function(wts, start) {
+    stats::nls(
       formula,
-      data = data.frame(discharge = discharge, stage = stage),
+      data = cbind(gaugings, wts = wts),
       weights = wts,
       start = start,
-      control = control
+      control = nls_control
     )
-  } else {
-    # proportional weights, by iterative reweighting from the log-log curve;
-    # under var_power() this is the starting point for estimating the power
-    rounds <- if (wts_code == "prop") weighting else var_prop()
-    fit_fun <- function(wts, start) {
-      stats::nls(
-        formula,
-        data = data.frame(discharge = discharge, stage = stage, wts = wts),
-        weights = wts,
-        start = start,
-        control = control
-      )
+  }
+
+  # -- The fit, from a starting offset. The other starting values come
+  # from a straight line on the log-log scale, among the gaugings with
+  # flow.
+  fit_from <- function(cstart) {
+    line <- stats::lm(
+      log(discharge[flowing]) ~ log(stage[flowing] - cstart)
+    )
+    astart <- unname(exp(stats::coef(line)[1]))
+    bstart <- unname(stats::coef(line)[2])
+    start <- list(a = astart, b = bstart)
+    if (is.null(offset)) {
+      start$c <- cstart
     }
-    res <- reweight_in_rounds(
-      fit_fun,
+    if (variance$type %in% c("const", "spec")) {
+      # weights that are known, the reciprocals of the variances: one
+      # weighted fit
+      wts <- if (variance$type == "const") 1 else 1 / variance$values
+      wts <- rep_len(wts, length(discharge))
+      return(list(
+        model = fit_nls(wts, start),
+        weights = wts,
+        irls = NULL,
+        variance = variance
+      ))
+    }
+    # Weights that depend on the curve: under var_prop(), the reciprocal
+    # of its square, found by reweighting in rounds from the log-log
+    # curve. Under var_power() that is where the next step starts from.
+    rounds <- if (variance$type == "prop") variance else var_prop()
+    reweighted <- reweight_in_rounds(
+      fit_nls,
       yp = astart * (stage - cstart)^bstart,
       start = start,
       tol = rounds$tol,
       maxiter = rounds$maxiter
     )
-    mod_nls <- res$model
-    wts <- res$weights
-    irls <- res$irls
-    if (wts_code == "power") {
-      # estimate the power with the curve, by generalised least squares
-      mod_nls <- nlme::gnls(
-        formula,
-        data = data.frame(discharge = discharge, stage = stage),
-        start = as.list(stats::coef(mod_nls)),
-        weights = weighting$varfunc,
-        control = nlme::gnlsControl(maxIter = 1e5, minScale = 1e-5)
-      )
-      weighting$exponent <- unname(stats::coef(
-        mod_nls$modelStruct$varStruct,
-        unconstrained = FALSE
-      ))
-      wts <- 1 / as.numeric(stats::fitted(mod_nls))^(2 * weighting$exponent)
-      irls <- NULL
+    if (variance$type == "prop") {
+      return(c(reweighted, list(variance = variance)))
     }
-  }
-  mod_sum <- summary(mod_nls)
-  coefs <- stats::coef(mod_nls)
-  c <- if (is.null(offset)) coefs[["c"]] else offset
-
-  qh <- tibble::as_tibble(qh)
-  outlist <- list(
-    gaugings = qh,
-    curve_parameters = list(a = coefs[["a"]], b = coefs[["b"]], c = c),
-    settings = list(variance = wts_given, offset = offset, control = control),
-    weights_used = wts,
-    irls = irls,
-    variance = weighting,
-    rse = mod_sum$sigma,
-    model = mod_nls
-  )
-  structure(outlist, class = c("rc_powerlaw", "rating_curve"))
-}
-
-
-#' Predict method for rc_powerlaw objects
-#'
-#' @param object An `rc_powerlaw` object.
-#' @param new_stage Stages at which to predict discharge. If `NULL`, a grid of
-#'   1000 equally spaced stages spanning the observed range is used.
-#' @param ... Must be empty. Present so that every argument after it has to
-#'   be named in full; a misspelt or unsupported argument is an error, not
-#'   silently ignored.
-#' @param conflev The confidence level for the confidence limits; if NULL, no
-#'   confidence limits are returned.
-#' @param predlev The prediction level for the prediction limits; if NULL, no
-#'   prediction limits are returned.
-#' @section What the limits assume:
-#' The limits use the t distribution, so they assume the scatter of the
-#' gaugings about the curve is normal (on the log scale, for
-#' [rc_powerlaw_log()]), with the spread the weighting scheme describes.
-#' Confidence limits depend on this only mildly, because estimates average
-#' over many gaugings. Prediction limits depend on it directly: if the
-#' scatter is skewed or has heavy tails, they can miss, especially at high
-#' levels such as 0.99. Check the residuals before relying on them.
-#'
-#' Even when the scatter is normal, most limits are approximations: a 95%
-#' interval covers the truth roughly, not exactly, 95% of the time. That is
-#' because the curve is nonlinear in its parameters and is approximated by
-#' a straight line about the estimates (the delta method), because the
-#' weights are themselves estimated from the fit (under [var_prop()] and
-#' [var_power()]), or, for [rc_loess()], because of the smoother's
-#' approximations. The approximation is good with plenty of gaugings, and
-#' poorer with few, or beyond the range of the gaugings. The limits are
-#' exact only for fits that are linear in their parameters with weights
-#' fixed in advance: [rc_poly()] with [var_none()] or [var_spec()], and
-#' [rc_powerlaw_log()] with `offset` given.
-#' @return A tibble with the stages (`stage`), the predicted discharges
-#'   (`fit`) and, if requested, the lower and upper confidence limits
-#'   (`ci_lwr`, `ci_upr`) and prediction limits (`pi_lwr`, `pi_upr`).
-#' @export
-predict.rc_powerlaw <- function(
-  object,
-  ...,
-  new_stage = NULL,
-  conflev = NULL,
-  predlev = NULL
-) {
-  rlang::check_dots_empty()
-  checkmate::assert_number(conflev, null.ok = TRUE, lower = 0, upper = 1)
-  checkmate::assert_number(predlev, null.ok = TRUE, lower = 0, upper = 1)
-  predlim <- !is.null(predlev)
-  conflim <- !is.null(conflev)
-  wts_code <- object$settings$variance$type
-  if (predlim && wts_code == "spec") {
-    message("Note: prediction limits cannot be computed for specified weights")
-  }
-  stage <- if (is.null(new_stage)) stage_grid(object) else new_stage
-  checkmate::assert_numeric(stage, min.len = 1, finite = TRUE)
-  stage_df <- data.frame(stage = stage)
-  mod <- object[["model"]]
-  if (inherits(mod, "gnls")) {
-    # the power was estimated, by nlme::gnls()
-    return(gnls_limits(
-      mod, stage_df, object$curve_parameters, object$variance$exponent, conflev, predlev
+    # var_power(): the power is estimated with the curve, by generalised
+    # least squares
+    model <- nlme::gnls(
+      formula,
+      data = gaugings,
+      start = as.list(stats::coef(reweighted$model)),
+      weights = variance$varfunc,
+      control = nlme::gnlsControl(maxIter = 1e5, minScale = 1e-5)
+    )
+    variance$exponent <- unname(stats::coef(
+      model$modelStruct$varStruct,
+      unconstrained = FALSE
     ))
+    list(
+      model = model,
+      weights = 1 / as.numeric(stats::fitted(model))^(2 * variance$exponent),
+      irls = NULL,
+      variance = variance
+    )
   }
-  yvec <- unname(stats::predict(mod, newdata = stage_df))
-  out_df <- data.frame(stage = stage, fit = yvec)
-  if (conflim) {
-    if (wts_code == "none" || wts_code == "spec") {
-      ci_mat <- investr::predFit(
-        mod,
-        newdata = stage_df,
-        interval = "confidence",
-        level = conflev
-      )
-    } else {
-      ci_mat <- nlspw_limits(
-        mod,
-        type = "confidence",
-        level = conflev,
-        stage = stage
-      )
-    }
-    ci_mat <- ci_mat[, c("lwr", "upr"), drop = FALSE]
-    colnames(ci_mat) <- paste0("ci_", colnames(ci_mat))
-    out_df <- cbind(out_df, as.data.frame(ci_mat))
-  }
-  # Under "spec" weights the observation variances are supplied rather than
-  # estimated, so a new observation's scatter is not identified. Return the
-  # columns as NA rather than dropping them, so that the set of columns
-  # depends only on what was asked for (Dan, 2026-08-03; Paul agreed).
-  if (predlim && wts_code == "spec") {
-    out_df$pi_lwr <- NA_real_
-    out_df$pi_upr <- NA_real_
-  }
-  if (predlim && wts_code != "spec") {
-    if (wts_code == "none") {
-      pi_mat <- investr::predFit(
-        mod,
-        newdata = stage_df,
-        interval = "prediction",
-        level = predlev
-      )
-    } else {
-      pi_mat <- nlspw_limits(
-        mod,
-        type = "prediction",
-        level = predlev,
-        stage = stage
-      )
-    }
-    pi_mat <- pi_mat[, c("lwr", "upr"), drop = FALSE]
-    colnames(pi_mat) <- paste0("pi_", colnames(pi_mat))
-    out_df <- cbind(out_df, as.data.frame(pi_mat))
-  }
-  out_df <- tibble::as_tibble(out_df)
-  out_df
-}
-
-
-#' Limits for a power law fitted with the power of its scatter estimated
-#'
-#' Delta-method limits for a power law fitted by [nlme::gnls()] with the
-#' scatter proportional to a power of the fitted flow. The curve's standard
-#' error is `sqrt(g' V g)`, where `g` is the gradient of `a (h - c)^b` in its
-#' estimated parameters (`c` may be fixed) and `V` their covariance matrix. A new gauging adds its scatter,
-#' `sigma^2 fit^(2 power)`. The estimated power is treated as known, and the
-#' limits use the t distribution on the fit's residual degrees of freedom.
-#'
-#' @param mod An [nlme::gnls()] fit of `a * (stage - c)^b`.
-#' @param stage_df Data frame of stages, with column `stage`.
-#' @param pars The curve's parameters, `a`, `b` and `c`.
-#' @param power The estimated power of the scatter.
-#' @param conflev,predlev Levels, or `NULL` to omit those limits.
-#' @return A tibble of predictions and limits.
-#' @noRd
-gnls_limits <- function(mod, stage_df, pars, power, conflev, predlev) {
-  a <- pars[["a"]]
-  b <- pars[["b"]]
-  c <- pars[["c"]]
-  depth <- stage_df$stage - c
-  fit <- a * depth^b
-  gradient <- cbind(
-    a = depth^b,
-    b = fit * log(depth),
-    c = -a * b * depth^(b - 1)
+  best <- fit_from_offsets(
+    fit_from,
+    discharge[flowing],
+    stage[flowing],
+    offset
   )
-  estimated <- names(stats::coef(mod))
-  gradient <- gradient[, estimated, drop = FALSE]
-  vcov_mat <- stats::vcov(mod)[estimated, estimated, drop = FALSE]
-  se_fit <- sqrt(rowSums((gradient %*% vcov_mat) * gradient))
-  df <- mod$dims$N - mod$dims$p
-  out_df <- data.frame(stage = stage_df$stage, fit = fit)
-  if (!is.null(conflev)) {
-    margin <- stats::qt((1 + conflev) / 2, df) * se_fit
-    out_df$ci_lwr <- fit - margin
-    out_df$ci_upr <- fit + margin
-  }
-  if (!is.null(predlev)) {
-    se_new <- sqrt(se_fit^2 + mod$sigma^2 * fit^(2 * power))
-    margin <- stats::qt((1 + predlev) / 2, df) * se_new
-    out_df$pi_lwr <- fit - margin
-    out_df$pi_upr <- fit + margin
-  }
-  tibble::as_tibble(out_df)
+  model <- best$model
+  estimate <- stats::coef(model)
+  structure(
+    list(
+      call = sys.call(),
+      gaugings = tibble::as_tibble(gaugings),
+      curve_parameters = list(
+        a = estimate[["a"]],
+        b = estimate[["b"]],
+        c = if (is.null(offset)) estimate[["c"]] else offset
+      ),
+      settings = settings,
+      weights_used = best$weights,
+      irls = best$irls,
+      # with the power, where it was estimated
+      variance = best$variance,
+      rse = summary(model)$sigma,
+      model = model
+    ),
+    class = c("rc_powerlaw", "rating_curve")
+  )
 }

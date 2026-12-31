@@ -2,17 +2,20 @@
 % Please edit documentation in R/oneseg-loess.R
 \name{rc_loess}
 \alias{rc_loess}
-\title{Fit rating curve using loess smoother}
+\title{Fit a rating curve with a loess smoother}
 \usage{
 rc_loess(
   discharge,
   stage,
   ...,
   data = NULL,
+  date = NULL,
+  na_action = c("error", "drop"),
+  measurement_sd = 0,
   degree = 2,
   span = 0.75,
   extrapolate = TRUE,
-  variance = var_none()
+  variance = var_prop()
 )
 }
 \arguments{
@@ -28,6 +31,24 @@ to be named in full.}
 \item{data}{Optional data frame in which \code{discharge} and \code{stage} are
 evaluated.}
 
+\item{date}{Optionally, the date of each gauging: a vector of dates or
+date-times, or a column of \code{data}. It plays no part in the fit, and
+is kept with the gaugings, so that \code{\link[=plot_time]{plot_time()}} can show residuals
+over time and \link[=plot.rating_curve]{plot()} can colour the gaugings by
+month.}
+
+\item{na_action}{What to do with a gauging whose stage, discharge or
+\code{measurement_sd} is missing: \code{"error"} (the default) stops, and says
+how many there are; \code{"drop"} fits without them, and says so in a
+message.}
+
+\item{measurement_sd}{<\code{\link[rlang:args_data_masking]{data-masking}}> The
+standard deviation of the measurement error of each gauging's
+discharge, in the units of discharge: one value for every gauging or
+one for each. It may be an expression evaluated in \code{data}, such as a
+column name. With the default, 0, \code{variance} describes all of the
+scatter. See "Measurement uncertainty" in \link{variance}.}
+
 \item{degree}{Degree of local polynomials (1 or 2).}
 
 \item{span}{Smoothing parameter, passed to \code{stats::loess()}.}
@@ -37,9 +58,10 @@ observed stage range? Default is \code{TRUE}. If \code{FALSE}, predictions outsi
 the range of the gaugings are \code{NA}. (This sets loess's \code{surface} to
 \code{"direct"} or \code{"interpolate"}; see \code{\link[stats:predict.loess]{stats::predict.loess()}}.)}
 
-\item{variance}{\ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#experimental}{\figure{lifecycle-experimental.svg}{options: alt='[Experimental]'}}}{\strong{[Experimental]}} How the variance of
-the gaugings about the curve is modelled: \code{var_none()} (or \code{"none"}, the default), \code{var_prop()} (or
-\code{"prop"}), or \code{var_spec()} with the variances. See \link{variance}. Under \code{var_prop()}
+\item{variance}{\ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#experimental}{\figure{lifecycle-experimental.svg}{options: alt='[Experimental]'}}}{\strong{[Experimental]}} How the gaugings
+scatter about the curve, beyond any \code{measurement_sd}: \code{var_prop()}
+(or \code{"prop"}, the default), \code{var_const()} (or \code{"const"}) or
+\code{var_linear()} (or \code{"linear"}). See \link{variance}. Under \code{var_prop()}
 the loess curve is refitted in rounds, like the parametric fits.}
 }
 \value{
@@ -47,9 +69,26 @@ An \code{rc_loess} object; see \link{rating_curve} for its contents. A loess
 curve has no parameters, so \code{curve_parameters} is an empty list.
 }
 \description{
-Fit rating curve using loess smoother
+Draws a smooth curve through the gaugings by local regression
+(\code{\link[stats:loess]{stats::loess()}}): at each stage, a low-degree polynomial fitted to
+the gaugings nearby. It assumes no form for the curve, which makes it
+the fit to compare others against: where a power law departs from the
+loess curve, the power law may be the wrong shape. Fitted to a long
+record, it also gives a reference curve for \code{\link[=plot_time]{plot_time()}}, to see
+whether the rating has shifted over the years.
+}
+\details{
+A loess curve has no parameters to report and no hydraulics behind it.
+It needs gaugings throughout the range of stage, says little beyond
+them, and can fall as the stage rises where gaugings are sparse, which
+printing the fit and \code{\link[=rating_table]{rating_table()}} point out. Prefer a power law
+for the rating itself, where one fits.
 }
 \examples{
 fit <- rc_loess(discharge, stage, data = thompson)
 predict(fit, new_stage = c(1, 3, 6), conflev = 0.95)
+}
+\seealso{
+\link[=predict.rating_curve]{predict()} for discharge at given stages,
+with confidence and prediction limits.
 }

@@ -18,5 +18,4 @@ methods/functions, include an example if possible to do in brief form -->
 - [ ] Tests added or updated for any change in behaviour
 - [ ] Documentation regenerated with `devtools::document()`
 - [ ] `README.md` rebuilt with `devtools::build_readme()`, if `README.Rmd` changed
-- [ ] A line added to `NEWS.md` for any user-facing change
 - [ ] `devtools::check()` passes

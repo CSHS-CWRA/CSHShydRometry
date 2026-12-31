@@ -5,17 +5,19 @@
 \alias{thompson}
 \title{Thompson River gaugings}
 \format{
-A tibble with 93 rows and 5 columns:
+A tibble with 93 rows and 6 columns:
 \describe{
 \item{date}{Date of the measurement.}
-\item{stage}{Stage, in meters (the mean gauge height for the visit).}
-\item{discharge}{Discharge, in cubic meters per second.}
+\item{stage}{Stage, in metres (the mean gauge height for the visit).}
+\item{discharge}{Discharge, in cubic metres per second.}
 \item{uncertainty_pct}{Reported uncertainty of the discharge, as a
 percentage of it at two standard deviations (the "IVE method, 2-sigma
 value"), or \code{NA} where none was given.}
 \item{rating_table}{The Water Survey's rating table in force at the
 gauging, such as \code{"11"}, or \code{NA} where none was recorded (all gaugings
 before 2020).}
+\item{approval}{\code{"final"}, or \code{"provisional"} where the Water Survey
+has not yet approved the measurement.}
 }
 }
 \source{
@@ -32,22 +34,28 @@ thompson
 \description{
 Stage and discharge measurements from Water Survey of Canada station
 08LF051, Thompson River near Spences Bridge, British Columbia, used in the
-examples: every discharge measurement made at the station from 1994 to
-2024, in date order.
+examples: every discharge measurement from 1994 to 2024, in time order.
+These are the discharge rows of \link{thompson_full}, which has every field
+visit. On three days (2011-12-13, 2013-05-29 and 2019-08-12) two
+measurements were made, by different methods or boats; the Water Survey
+confirmed that both are valid, so both are kept.
 }
 \details{
 Reported uncertainties are available for only 19 of the gaugings, so
 \code{uncertainty_pct} is mostly \code{NA}. It is a percentage of the discharge at
 two standard deviations, so the standard uncertainty of a discharge, in
-cubic meters per second, is \code{uncertainty_pct / 100 * discharge / 2}.
-Fits using \code{\link[=var_spec]{var_spec()}} need a variance for every gauging, and so need
-either the subset with an uncertainty or variances from elsewhere.
+cubic metres per second, is \code{uncertainty_pct / 100 * discharge / 2}.
+A fit given \code{measurement_sd} needs one for every gauging, and so needs
+either the subset with an uncertainty or uncertainties from elsewhere.
 
 The rating at the station has shifted over the decades: gaugings from
 different periods depart from a single fitted curve by several percent in
 opposite directions, and the Water Survey's rating table changed three
 times between 2020 and 2024. A curve fitted to all 93 gaugings is fine for
 illustration, but a rating for a given period should use gaugings from a
-period of stable channel conditions; see \code{vignette("fitting")}.
+period of stable channel conditions; see \code{vignette("data-only")}.
+
+Five gaugings from 2013 to 2015, and all of them since June 2022, are
+still provisional (see \code{approval}), and the Water Survey may revise them.
 }
 \keyword{datasets}

@@ -10,32 +10,74 @@ interface:
 }
 \details{
 \describe{
+\item{\code{call}}{The call that made the fit, as it was typed.}
 \item{\code{gaugings}}{A tibble of the gaugings used, with columns
-\code{discharge} and \code{stage}, after dropping any with a missing value.}
+\code{discharge} and \code{stage}, after dropping any with a missing value;
+\code{measurement_sd} if the gaugings' uncertainties were given; and
+\code{date} if dates were given.}
 \item{\code{curve_parameters}}{The estimated parameters of the curve, as a named list with
 one element per parameter type. For a multi-segment curve an element
 holds one value per segment (for \code{k}, per breakpoint); elements may
 differ in length where a parameter is fixed by how the segments join. Empty
 for \code{\link[=rc_loess]{rc_loess()}}, which has no parameters. \code{\link[=coef]{coef()}} returns the same
 estimates as a flat named vector.}
-\item{\code{settings}}{The arguments the fit was made with, including any
-user-supplied variances, aligned with \code{gaugings}. Enough to refit.}
+\item{\code{settings}}{The arguments the fit was made with, including the
+gaugings' measurement variances, aligned with \code{gaugings}. Enough to
+refit.}
 \item{\code{variance}}{For constructors with a \code{variance} argument: the
-variance scheme, with any estimated parameter filled in, such as the
-power estimated under \code{\link[=var_power]{var_power()}} (\code{fit$variance$exponent}).}
+variance scheme, with what it estimated filled in. Printing the fit
+shows the estimates by name.}
 }
 
-Use \code{\link[=fitted]{fitted()}}, \code{\link[=residuals]{residuals()}}, \code{\link[=coef]{coef()}} and \code{\link[=predict]{predict()}} rather than
-reaching into the fit for those quantities.
+Printing a fit shows its estimates. Use \code{\link[=fitted]{fitted()}}, \code{\link[=residuals]{residuals()}},
+\code{\link[=coef]{coef()}}, \code{\link[=vcov]{vcov()}}, \code{\link[=nobs]{nobs()}} and \link[=predict.rating_curve]{predict()}
+rather than reaching into the fit for those quantities.
+}
+\section{Internal elements}{
 
-Fits also carry elements that depend on how they are computed, and that
-may change as the methods for modelling the scatter develop: \code{model}, the
-underlying model object, such as from \code{\link[stats:nls]{stats::nls()}}; \code{rse}, the residual
-standard error (on the log scale for the log-scale fits); and, for
-constructors with a \code{variance} argument, \code{weights_used}, the weights the
-final model was fitted with, and \code{irls} (for iteratively reweighted least
-squares): \code{NULL}, or under \code{\link[=var_prop]{var_prop()}}, which refits in rounds, a list
-giving the number of rounds (\code{iterations}) and whether they \code{converged}.
+Fits also carry the elements below. They are internal: what they hold
+depends on the function that made the fit and on the software it uses
+underneath, and they may change in a later version without notice, in
+particular as the ways of modelling the scatter develop. Look at them
+freely, but do not write code that relies on them.
+
+\describe{
+\item{\code{model}}{The underlying model object. Its class differs from fit
+to fit: \code{\link[stats:nls]{stats::nls()}} for most power laws, and for \code{\link[=rc_poly]{rc_poly()}}
+under \code{\link[=var_prop]{var_prop()}}; \code{\link[stats:lm]{stats::lm()}} for \code{\link[=rc_poly]{rc_poly()}} otherwise, and for
+\code{\link[=rc_powerlaw_log]{rc_powerlaw_log()}} with \code{offset} given; \code{\link[nlme:gnls]{nlme::gnls()}} under
+\code{\link[=var_power]{var_power()}}; and \code{\link[stats:loess]{stats::loess()}} for \code{\link[=rc_loess]{rc_loess()}}. A Bayesian fit has none: it has \code{draws} instead, which
+is part of the interface.}
+\item{\code{rse}}{The residual standard error: the estimated scatter of the
+gaugings about the curve, on the scale the variance scheme sets. It
+is in the units of discharge under \code{\link[=var_const]{var_const()}}, a fraction of the
+discharge under \code{\link[=var_prop]{var_prop()}}, and on the log scale for
+\code{\link[=rc_powerlaw_log]{rc_powerlaw_log()}}.
+Where the scatter is estimated beside variances that are known
+(\code{\link[=var_linear]{var_linear()}}, fits given \code{measurement_sd}, and Bayesian fits)
+there is no scale left to estimate, and it is 1.}
+\item{\code{weights_used}}{For constructors with a \code{variance} argument, the
+weights the final model was fitted with.}
+\item{\code{irls}}{For constructors with a \code{variance} argument: \code{NULL}, or
+under \code{\link[=var_prop]{var_prop()}}, which refits in rounds (iteratively reweighted
+least squares), a list giving the number of rounds (\code{iterations})
+and whether they \code{converged}.}
+}
+
 Some constructors carry further elements, documented on their own help
 pages.
+}
+
+\examples{
+fit <- rc_powerlaw(discharge, stage, data = thompson)
+class(fit)
+
+# the parts of a fit that are part of the interface
+fit$gaugings
+fit$curve_parameters
+fit$variance
+
+# the estimates, from the functions meant for them
+coef(fit)
+coef(fit, "variance")
 }
